@@ -1,0 +1,10 @@
+node_modules/
+target/
+dist/
+build/
+.idea/
+.vscode/
+*.log
+.env
+backups/
+*.class
