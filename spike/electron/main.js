@@ -1,12 +1,17 @@
 const { app, BrowserWindow, dialog } = require('electron');
 const { execFileSync, spawn } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 
 const PG_CTL = path.join(__dirname, '..', 'pgsql', 'bin', 'pg_ctl.exe');
 const PG_DATA = path.join(__dirname, '..', 'pgdata');
 const PG_LOG = path.join(__dirname, '..', 'pg.log');
 const API_JAR = path.join(__dirname, '..', 'api', 'target', 'api-0.0.1-SNAPSHOT.jar');
 const JAVA = path.join(__dirname, '..', 'jre', 'bin', 'java.exe');
+const PG_BIN = path.join(__dirname, '..', 'pgsql', 'bin');
+const INITDB = path.join(PG_BIN, 'initdb.exe');
+const PSQL = path.join(PG_BIN, 'psql.exe');
+const CREATEDB = path.join(PG_BIN, 'createdb.exe');
 
 let apiProcess = null;
 
@@ -108,11 +113,41 @@ function cleanupLeftovers() {
   }
 }
 
+function ensureDataDir() {
+  if (!fs.existsSync(path.join(PG_DATA, 'PG_VERSION'))) {
+    console.log('first run: creating data folder');
+    execFileSync(
+      INITDB,
+      ['-D', PG_DATA, '-U', 'postgres', '-A', 'trust', '-E', 'UTF8'],
+      { stdio: 'inherit' }
+    );
+  }
+}
+
+function ensureDatabase() {
+  const out = execFileSync(
+    PSQL,
+    ['-h', 'localhost', '-p', '5433', '-U', 'postgres', '-tAc',
+     "SELECT 1 FROM pg_database WHERE datname='spike_db'"],
+    { encoding: 'utf8' }
+  );
+  if (out.trim() !== '1') {
+    console.log('first run: creating database');
+    execFileSync(
+      CREATEDB,
+      ['-h', 'localhost', '-p', '5433', '-U', 'postgres', 'spike_db'],
+      { stdio: 'inherit' }
+    );
+  }
+}
+
 app.whenReady().then(async () => {
     try {
     console.log('electron main pid', process.pid);
     cleanupLeftovers();
+    ensureDataDir();
     startPostgres();
+    ensureDatabase();
     startApi();
   } catch (e) {
     console.log('startup failed:', e.message);
