@@ -6,6 +6,7 @@ const PG_CTL = path.join(__dirname, '..', 'pgsql', 'bin', 'pg_ctl.exe');
 const PG_DATA = path.join(__dirname, '..', 'pgdata');
 const PG_LOG = path.join(__dirname, '..', 'pg.log');
 const API_JAR = path.join(__dirname, '..', 'api', 'target', 'api-0.0.1-SNAPSHOT.jar');
+const JAVA = path.join(__dirname, '..', 'jre', 'bin', 'java.exe');
 
 let apiProcess = null;
 
@@ -19,7 +20,7 @@ function startPostgres() {
 }
 
 function startApi() {
-  apiProcess = spawn('java', ['-jar', API_JAR], { stdio: 'inherit' });
+  apiProcess = spawn(JAVA, ['-jar', API_JAR], { stdio: 'inherit' });  
   console.log('api started, pid', apiProcess.pid);
   apiProcess.on('exit', (code) => console.log('api exited, code', code));
 }
