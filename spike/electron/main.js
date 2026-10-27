@@ -66,8 +66,51 @@ async function waitForApi(timeoutMs) {
   return false;
 }
 
-app.whenReady().then(async () => {
+function postgresIsRunning() {
   try {
+    execFileSync(PG_CTL, ['-D', PG_DATA, 'status'], { stdio: 'ignore' });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function findListeningPid(port) {
+  const out = execFileSync('netstat', ['-ano'], { encoding: 'utf8' });
+  for (const line of out.split(/\r?\n/)) {
+    if (line.includes('LISTENING') && line.includes(':' + port + ' ')) {
+      const parts = line.trim().split(/\s+/);
+      return parts[parts.length - 1];
+    }
+  }
+  return null;
+}
+
+function isJava(pid) {
+  const out = execFileSync(
+    'tasklist',
+    ['/FI', 'PID eq ' + pid, '/FO', 'CSV', '/NH'],
+    { encoding: 'utf8' }
+  );
+  return out.toLowerCase().startsWith('"java.exe"');
+}
+
+function cleanupLeftovers() {
+  const pid = findListeningPid(8080);
+  if (pid && isJava(pid)) {
+    execFileSync('taskkill', ['/PID', pid, '/T', '/F'], { stdio: 'ignore' });
+    console.log('cleanup: stopped leftover api, pid', pid);
+  }
+  if (postgresIsRunning()) {
+    execFileSync(PG_CTL, ['-D', PG_DATA, 'stop', '-m', 'fast'], { stdio: 'inherit' });
+    console.log('cleanup: stopped leftover postgres');
+  }
+}
+
+app.whenReady().then(async () => {
+    try {
+    console.log('electron main pid', process.pid);
+    cleanupLeftovers();
     startPostgres();
     startApi();
   } catch (e) {
