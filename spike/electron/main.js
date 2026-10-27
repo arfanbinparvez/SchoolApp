@@ -1,10 +1,13 @@
 const { app, BrowserWindow } = require('electron');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const path = require('path');
 
 const PG_CTL = path.join(__dirname, '..', 'pgsql', 'bin', 'pg_ctl.exe');
 const PG_DATA = path.join(__dirname, '..', 'pgdata');
 const PG_LOG = path.join(__dirname, '..', 'pg.log');
+const API_JAR = path.join(__dirname, '..', 'api', 'target', 'api-0.0.1-SNAPSHOT.jar');
+
+let apiProcess = null;
 
 function startPostgres() {
   execFileSync(
@@ -13,6 +16,23 @@ function startPostgres() {
     { stdio: 'inherit' }
   );
   console.log('postgres started');
+}
+
+function startApi() {
+  apiProcess = spawn('java', ['-jar', API_JAR], { stdio: 'inherit' });
+  console.log('api started, pid', apiProcess.pid);
+  apiProcess.on('exit', (code) => console.log('api exited, code', code));
+}
+
+function stopApi() {
+  if (apiProcess && apiProcess.pid) {
+    try {
+      execFileSync('taskkill', ['/PID', String(apiProcess.pid), '/T', '/F'], { stdio: 'ignore' });
+      console.log('api tree stopped');
+    } catch (e) {
+      console.log('api already gone');
+    }
+  }
 }
 
 let stopped = false;
@@ -27,11 +47,18 @@ function stopPostgres() {
   }
 }
 
+function stopAll() {
+  stopApi();      // the app stops first
+  stopPostgres(); // the database stops last
+}
+
 app.whenReady().then(() => {
   try {
     startPostgres();
+    startApi();
   } catch (e) {
-    console.log('could not start postgres:', e.message);
+    console.log('startup failed:', e.message);
+    stopAll();
     app.quit();
     return;
   }
@@ -39,5 +66,5 @@ app.whenReady().then(() => {
   win.loadFile('index.html');
 });
 
-app.on('before-quit', stopPostgres);
+app.on('before-quit', stopAll);
 app.on('window-all-closed', () => app.quit());
