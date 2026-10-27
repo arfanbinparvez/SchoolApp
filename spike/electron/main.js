@@ -149,8 +149,9 @@ app.whenReady().then(async () => {
     startPostgres();
     ensureDatabase();
     startApi();
-  } catch (e) {
+   } catch (e) {
     console.log('startup failed:', e.message);
+    dialog.showErrorBox('School App', 'Startup failed: ' + e.message);
     stopAll();
     app.quit();
     return;

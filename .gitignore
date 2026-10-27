@@ -8,3 +8,4 @@ build/
 .env
 backups/
 *.class
+test-pack.zip
