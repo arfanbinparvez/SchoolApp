@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const { execFileSync, spawn } = require('child_process');
 const path = require('path');
 
@@ -52,7 +52,21 @@ function stopAll() {
   stopPostgres(); // the database stops last
 }
 
-app.whenReady().then(() => {
+async function waitForApi(timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch('http://localhost:8080/actuator/health');
+      if (res.ok) return true;
+    } catch (e) {
+      // not listening yet, try again
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
+app.whenReady().then(async () => {
   try {
     startPostgres();
     startApi();
@@ -62,9 +76,17 @@ app.whenReady().then(() => {
     app.quit();
     return;
   }
+
+  const ready = await waitForApi(60000);
+  if (!ready) {
+    dialog.showErrorBox('School App', 'The application did not start in time.');
+    stopAll();
+    app.quit();
+    return;
+  }
+
   const win = new BrowserWindow({ width: 600, height: 400 });
   win.loadFile('index.html');
 });
-
 app.on('before-quit', stopAll);
 app.on('window-all-closed', () => app.quit());
