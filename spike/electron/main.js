@@ -3,6 +3,7 @@ const { execFileSync, spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
+
 const PG_CTL = path.join(__dirname, '..', 'pgsql', 'bin', 'pg_ctl.exe');
 const PG_DATA = path.join(__dirname, '..', 'pgdata');
 const PG_LOG = path.join(__dirname, '..', 'pg.log');
@@ -62,7 +63,7 @@ async function waitForApi(timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch('http://localhost:8080/actuator/health');
+      const res = await fetch('http://127.0.0.1:8080/actuator/health');
       if (res.ok) return true;
     } catch (e) {
       // not listening yet, try again
