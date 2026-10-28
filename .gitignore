@@ -8,4 +8,6 @@ build/
 .env
 backups/
 *.class
-test-pack.zip
+/runtime/
+/data/
+HELP.md

@@ -4,15 +4,16 @@ const path = require('path');
 const fs = require('fs');
 
 
-const PG_CTL = path.join(__dirname, '..', 'pgsql', 'bin', 'pg_ctl.exe');
-const PG_DATA = path.join(__dirname, '..', 'pgdata');
-const PG_LOG = path.join(__dirname, '..', 'pg.log');
-const API_JAR = path.join(__dirname, '..', 'api', 'target', 'api-0.0.1-SNAPSHOT.jar');
-const JAVA = path.join(__dirname, '..', 'jre', 'bin', 'java.exe');
-const PG_BIN = path.join(__dirname, '..', 'pgsql', 'bin');
+const ROOT = path.join(__dirname, '..');
+const PG_BIN = path.join(ROOT, 'runtime', 'pgsql', 'bin');
+const PG_CTL = path.join(PG_BIN, 'pg_ctl.exe');
 const INITDB = path.join(PG_BIN, 'initdb.exe');
 const PSQL = path.join(PG_BIN, 'psql.exe');
 const CREATEDB = path.join(PG_BIN, 'createdb.exe');
+const PG_DATA = path.join(ROOT, 'data', 'pgdata');
+const PG_LOG = path.join(ROOT, 'data', 'pg.log');
+const JAVA = path.join(ROOT, 'runtime', 'jre', 'bin', 'java.exe');
+const API_JAR = path.join(ROOT, 'backend', 'target', 'api-0.0.1-SNAPSHOT.jar');
 
 let apiProcess = null;
 
@@ -115,6 +116,7 @@ function cleanupLeftovers() {
 }
 
 function ensureDataDir() {
+  fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
   if (!fs.existsSync(path.join(PG_DATA, 'PG_VERSION'))) {
     console.log('first run: creating data folder');
     execFileSync(
