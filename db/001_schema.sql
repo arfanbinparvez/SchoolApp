@@ -21,6 +21,10 @@ CREATE TABLE academic_year(
     is_current BOOLEAN NOT NULL DEFAULT false,
     CHECK (start_date < end_date)
 );
+CREATE UNIQUE INDEX one_current_year
+ON academic_year (is_current)
+WHERE is_current;
+
 CREATE TABLE class(
     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     grade VARCHAR(20) NOT NULL,
