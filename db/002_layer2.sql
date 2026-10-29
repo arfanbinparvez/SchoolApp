@@ -15,8 +15,8 @@ CREATE TABLE student (
     email             VARCHAR(120),
     aadhaar_no        VARCHAR(12)  NOT NULL UNIQUE
                       CHECK (aadhaar_no ~ '^[0-9]{12}$'),
-    aadhaar_school_no VARCHAR(30)  UNIQUE,
-    udise_pen_no      VARCHAR(20)  NOT NULL UNIQUE,
+    aadhaar_shila_no VARCHAR(30)  UNIQUE,
+    pen_no      VARCHAR(20)  NOT NULL UNIQUE,
     date_of_admission DATE         NOT NULL,
     remarks           TEXT,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now()
