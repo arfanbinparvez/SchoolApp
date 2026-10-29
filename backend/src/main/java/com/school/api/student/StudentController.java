@@ -1,4 +1,3 @@
-
 package com.school.api.student;
 
 import com.school.api.common.IdResponse;
@@ -13,9 +12,13 @@ import java.util.List;
 public class StudentController {
 
     private final StudentService service;
+    private final SiblingService siblings;
 
-    public StudentController(StudentService service) {
+    public StudentController(
+            StudentService service,
+            SiblingService siblings) {
         this.service = service;
+        this.siblings = siblings;
     }
 
     @PostMapping("/students")
@@ -55,5 +58,12 @@ public class StudentController {
             @Valid @RequestBody FamilyInput in) {
 
         service.updateFamily(id, in);
+    }
+
+    @PostMapping("/students/sibling-candidates")
+    public List<SiblingCandidate> siblingCandidates(
+            @Valid @RequestBody FamilyInput family) {
+
+        return siblings.candidates(family);
     }
 }

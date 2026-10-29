@@ -7,10 +7,12 @@ import org.springframework.stereotype.Repository;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.List;
 
 @Repository
 public class FamilyRepository {
-
+    private static final String NORM =
+        "lower(regexp_replace(trim(%s), '\\s+', ' ', 'g'))";
     static final String SELECT = """
             SELECT id,
                    father_name AS "fatherName",
@@ -33,6 +35,25 @@ public class FamilyRepository {
                 .param("id", id)
                 .query(Family.class)
                 .optional();
+    }
+
+    public List<Family> findCandidates(FamilyInput f) {
+    String sql = SELECT + """
+             where (%s = :father or %s = :mother)
+               and (contact_number = :contact or %s = :address)
+             order by id
+             """.formatted(
+            NORM.formatted("father_name"),
+            NORM.formatted("mother_name"),
+            NORM.formatted("address"));
+
+    return jdbc.sql(sql)
+            .param("father", norm(f.fatherName()))
+            .param("mother", norm(f.motherName()))
+            .param("contact", f.contactNumber())
+            .param("address", norm(f.address()))
+            .query(Family.class)
+            .list();
     }
 
     public long insert(FamilyInput f) {
@@ -67,6 +88,12 @@ public class FamilyRepository {
                 """)
                 .params(p)
                 .update();
+    }
+
+    private static String norm(String s) {
+    return s == null
+            ? ""
+            : s.trim().replaceAll("\\s+", " ").toLowerCase();
     }
 
     private Map<String, Object> params(FamilyInput f) {
