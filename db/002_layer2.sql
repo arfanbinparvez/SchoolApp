@@ -21,35 +21,99 @@ CREATE TABLE student (
     remarks           TEXT,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
-
 CREATE INDEX idx_student_family   ON student (family_id);
 CREATE INDEX idx_student_category ON student (category_id);
 
+-- 2. CLASS-WISE FEE STRUCTURE
 CREATE TABLE fee_structure (
     id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    class_id         INTEGER       NOT NULL REFERENCES class(id)         ON DELETE RESTRICT,
-    academic_year_id INTEGER       NOT NULL REFERENCES academic_year(id) ON DELETE RESTRICT,
-    fee_kind_id      INTEGER       NOT NULL REFERENCES fee_kind(id)      ON DELETE RESTRICT,
-    amount           NUMERIC(10,2) NOT NULL CHECK (amount >= 0),
+
+    class_id         INTEGER NOT NULL
+                     REFERENCES class(id) ON DELETE RESTRICT,
+
+    academic_year_id INTEGER NOT NULL
+                     REFERENCES academic_year(id) ON DELETE RESTRICT,
+
+    fee_kind_id      INTEGER NOT NULL
+                     REFERENCES fee_kind(id) ON DELETE RESTRICT,
+
+    amount           NUMERIC(10,2) NOT NULL
+                     CHECK (amount >= 0),
+
     UNIQUE (class_id, academic_year_id, fee_kind_id)
 );
-
 CREATE TABLE route_fare (
     id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    route_id         INTEGER       NOT NULL REFERENCES route(id)         ON DELETE RESTRICT,
-    academic_year_id INTEGER       NOT NULL REFERENCES academic_year(id) ON DELETE RESTRICT,
-    monthly_fare     NUMERIC(10,2) NOT NULL CHECK (monthly_fare >= 0),
+
+    route_id         INTEGER NOT NULL
+                     REFERENCES route(id) ON DELETE RESTRICT,
+
+    academic_year_id INTEGER NOT NULL
+                     REFERENCES academic_year(id) ON DELETE RESTRICT,
+
+    monthly_fare     NUMERIC(10,2) NOT NULL
+                     CHECK (monthly_fare >= 0),
+
     UNIQUE (route_id, academic_year_id)
 );
-
 CREATE TABLE app_user (
     id            INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    role_id       INTEGER      NOT NULL REFERENCES role(id) ON DELETE RESTRICT,
-    username      VARCHAR(50)  NOT NULL UNIQUE,
+
+    role_id       INTEGER NOT NULL
+                  REFERENCES role(id) ON DELETE RESTRICT,
+
+    username      VARCHAR(50) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     full_name     VARCHAR(100) NOT NULL,
-    is_active     BOOLEAN      NOT NULL DEFAULT true,
-    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
-);
 
+    is_active     BOOLEAN NOT NULL DEFAULT true,
+
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE fee_structure_history (
+    id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    fee_structure_id INTEGER NOT NULL
+                     REFERENCES fee_structure(id) ON DELETE RESTRICT,
+
+    old_amount       NUMERIC(10,2) NOT NULL
+                     CHECK (old_amount >= 0),
+
+    new_amount       NUMERIC(10,2) NOT NULL
+                     CHECK (new_amount >= 0),
+
+    effective_date   DATE NOT NULL,
+
+    changed_by       INTEGER NOT NULL
+                     REFERENCES app_user(id) ON DELETE RESTRICT,
+
+    remarks          TEXT NOT NULL,
+
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_fee_structure_history
+    ON fee_structure_history (fee_structure_id, effective_date);
+CREATE TABLE route_fare_history (
+    id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    route_fare_id    INTEGER NOT NULL
+                     REFERENCES route_fare(id) ON DELETE RESTRICT,
+
+    old_amount       NUMERIC(10,2) NOT NULL
+                     CHECK (old_amount >= 0),
+
+    new_amount       NUMERIC(10,2) NOT NULL
+                     CHECK (new_amount >= 0),
+
+    effective_date   DATE NOT NULL,
+
+    changed_by       INTEGER NOT NULL
+                     REFERENCES app_user(id) ON DELETE RESTRICT,
+
+    remarks          TEXT NOT NULL,
+
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_route_fare_history
+    ON route_fare_history (route_fare_id, effective_date);
 COMMIT;

@@ -33,11 +33,19 @@ CREATE TABLE class(
     is_active BOOLEAN NOT NULL DEFAULT true,
     UNIQUE NULLS NOT DISTINCT (grade, section)
 );
-CREATE TABLE fee_kind(
-    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name VARCHAR(50) NOT NULL UNIQUE,
-    frequency VARCHAR(10) NOT NULL DEFAULT 'monthly' CHECK (frequency IN ('monthly', 'quarterly', 'yearly', 'one_time')),
-    is_active BOOLEAN NOT NULL DEFAULT true 
+CREATE TABLE fee_kind (
+    id          INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name        VARCHAR(100) NOT NULL UNIQUE,
+    frequency   VARCHAR(10) NOT NULL
+                CHECK (frequency IN (
+                    'monthly',
+                    'quarterly',
+                    'yearly',
+                    'one_time'
+                )),
+    description TEXT,
+    is_compulsory BOOLEAN NOT NULL DEFAULT true,
+    is_active   BOOLEAN NOT NULL DEFAULT true
 );
 CREATE TABLE route(
     id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
