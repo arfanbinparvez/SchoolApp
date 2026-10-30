@@ -22,11 +22,11 @@ public class StudentRepository {
         return jdbc.sql("""
                 SELECT s.id,
                        s.family_id AS "familyId",
-                       s.admission_no AS "admissionNo",
+                       s.admission_number AS "admissionNumber",
                        s.name,
-                       s.aadhaar_no AS "aadhaarNo",
-                       s.aadhaar_shila_no AS "aadhaarShilaNo",
-                       s.pen_no AS "penNo",
+                       s.aadhaar_number AS "aadhaarNumber",
+                       s.aadhaar_shila_number AS "aadhaarShilaNumber",
+                       s.pen_number AS "penNumber",
                        s.gender,
                        s.date_of_birth AS "dateOfBirth",
                        s.category_id AS "categoryId",
@@ -50,14 +50,14 @@ public class StudentRepository {
 
         return jdbc.sql("""
                 INSERT INTO student (
-                    family_id, category_id, admission_no, name,
-                    aadhaar_no, aadhaar_shila_no, pen_no,
+                    family_id, category_id, admission_number, name,
+                    aadhaar_number, aadhaar_shila_number, pen_number,
                     gender, date_of_birth, religion, email,
                     date_of_admission, remarks
                 )
                 VALUES (
-                    :familyId, :categoryId, :admissionNo, :name,
-                    :aadhaarNo, :aadhaarShilaNo, :penNo,
+                    :familyId, :categoryId, :admissionNumber, :name,
+                    :aadhaarNumber, :aadhaarShilaNumber, :penNumber,
                     :gender, :dateOfBirth, :religion, :email,
                     :dateOfAdmission, :remarks
                 )
@@ -75,11 +75,11 @@ public class StudentRepository {
         return jdbc.sql("""
                 UPDATE student
                 SET category_id = :categoryId,
-                    admission_no = :admissionNo,
+                    admission_number = :admissionNumber,
                     name = :name,
-                    aadhaar_no = :aadhaarNo,
-                    aadhaar_shila_no = :aadhaarShilaNo,
-                    pen_no = :penNo,
+                    aadhaar_number = :aadhaarNumber,
+                    aadhaar_shila_number = :aadhaarShilaNumber,
+                    pen_number= :penNumber,
                     gender = :gender,
                     date_of_birth = :dateOfBirth,
                     religion = :religion,
@@ -95,7 +95,7 @@ public class StudentRepository {
     public List<SiblingView> findSiblings(long studentId) {
         return jdbc.sql("""
                 SELECT o.id,
-                       o.admission_no AS "admissionNo",
+                       o.admission_number AS "admissionNumber",
                        o.name
                 FROM student s
                 JOIN student o
@@ -112,7 +112,7 @@ public class StudentRepository {
     public List<SiblingView> findByFamily(long familyId) {
         return jdbc.sql("""
                 SELECT id,
-                       admission_no AS "admissionNo",
+                       admission_number AS "admissionNumber",
                        name
                 FROM student
                 WHERE family_id = :familyId
@@ -128,7 +128,7 @@ public class StudentRepository {
 
         StringBuilder sql = new StringBuilder("""
                 SELECT s.id,
-                       s.admission_no AS "admissionNo",
+                       s.admission_number AS "admissionNumber",
                        s.name,
                        concat_ws(' - ', c.grade, c.section) AS "className",
                        f.father_name AS "fatherName",
@@ -155,7 +155,7 @@ public class StudentRepository {
             sql.append("""
                      AND (
                          s.name ILIKE :pat
-                         OR s.admission_no ILIKE :pat
+                         OR s.admission_number ILIKE :pat
                          OR f.contact_number LIKE :pat
                      )
                     """);
@@ -182,11 +182,11 @@ public class StudentRepository {
         Map<String, Object> p = new HashMap<>();
 
         p.put("categoryId", s.categoryId());
-        p.put("admissionNo", s.admissionNo().trim());
+        p.put("admissionNumber", s.admissionNumber().trim());
         p.put("name", s.name().trim());
-        p.put("aadhaarNo", s.aadhaarNo());
-        p.put("aadhaarShilaNo", s.aadhaarShilaNo());
-        p.put("penNo", s.penNo());
+        p.put("aadhaarNumber", s.aadhaarNumber());
+        p.put("aadhaarShilaNumber", s.aadhaarShilaNumber());
+        p.put("penNumber", s.penNumber());
         p.put("gender", s.gender());
         p.put("dateOfBirth", s.dateOfBirth());
         p.put("religion", s.religion());

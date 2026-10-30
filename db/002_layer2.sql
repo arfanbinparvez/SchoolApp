@@ -4,7 +4,7 @@ CREATE TABLE student (
     id                INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     family_id         INTEGER      NOT NULL REFERENCES family(id)   ON DELETE RESTRICT,
     category_id       INTEGER      NOT NULL REFERENCES category(id) ON DELETE RESTRICT,
-    admission_no      VARCHAR(30)  NOT NULL UNIQUE,
+    admission_number     VARCHAR(30)  NOT NULL UNIQUE,
     name              VARCHAR(100) NOT NULL,
     date_of_birth     DATE         NOT NULL,
     gender            VARCHAR(10)  NOT NULL
@@ -13,10 +13,10 @@ CREATE TABLE student (
                       CHECK (religion IN ('Hindu', 'Muslim', 'Christian', 'Sikh',
                                           'Buddhist', 'Jain', 'Other')),
     email             VARCHAR(120),
-    aadhaar_no        VARCHAR(12)  NOT NULL UNIQUE
-                      CHECK (aadhaar_no ~ '^[0-9]{12}$'),
-    aadhaar_shila_no VARCHAR(30)  UNIQUE,
-    pen_no      VARCHAR(20)  NOT NULL UNIQUE,
+    aadhaar_number       VARCHAR(12)  NOT NULL UNIQUE
+                      CHECK (aadhaar_number~ '^[0-9]{12}$'),
+    aadhaar_shila_number VARCHAR(30)  UNIQUE,
+    pen_number     VARCHAR(20)  NOT NULL UNIQUE,
     date_of_admission DATE         NOT NULL,
     remarks           TEXT,
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now()

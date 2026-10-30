@@ -2,7 +2,7 @@ package com.school.api.student;
 
 public record StudentListItem(
         Long id,
-        String admissionNo,
+        String admissionNumber,
         String name,
         String className,
         String fatherName,

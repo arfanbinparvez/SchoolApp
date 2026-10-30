@@ -13,7 +13,7 @@ public record StudentInput(
 
         @NotBlank
         @Size(max = 30)
-        String admissionNo,
+        String admissionNumber,
 
         @NotBlank
         @Size(max = 100)
@@ -24,18 +24,18 @@ public record StudentInput(
                 regexp = "\\d{12}",
                 message = "Aadhaar number must be exactly 12 digits"
         )
-        String aadhaarNo,
+        String aadhaarNumber,
 
         @Pattern(
                 regexp = "\\d+",
                 message = "Aadhaar school number must contain digits only"
         )
         @Size(max = 30)
-        String aadhaarShilaNo,
+        String aadhaarShilaNumber,
 
         @NotBlank
         @Size(max = 20)
-        String penNo,
+        String penNumber,
 
         @NotBlank
         @Pattern(
