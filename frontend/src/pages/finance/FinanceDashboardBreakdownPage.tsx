@@ -84,11 +84,11 @@ export function FinanceDashboardBreakdownPage() {
           <Table>
             <THead>
               <tr>
-                <Th>Student</Th>
-                <Th>Admission no.</Th>
-                <Th>Class</Th>
-                <Th>Academic year</Th>
-                <Th className="text-right">Amount</Th>
+                <Th className="w-[220px]">Student</Th>
+                <Th className="w-[150px]">Admission no.</Th>
+                <Th className="w-[150px]">Class</Th>
+                <Th className="w-[180px]">Academic year</Th>
+                <Th className="text-right w-[160px]">Amount</Th>
               </tr>
             </THead>
             <TBody>
@@ -97,7 +97,7 @@ export function FinanceDashboardBreakdownPage() {
                 return (
                   <Fragment key={item.enrollmentId}>
                     <tr>
-                      <Td>
+                      <Td className="w-[220px]">
                         <button
                           type="button"
                           onClick={() => setExpandedEnrollmentId(expanded ? null : item.enrollmentId)}
@@ -108,10 +108,10 @@ export function FinanceDashboardBreakdownPage() {
                           {item.studentName}
                         </button>
                       </Td>
-                      <Td className="text-slate-600">{item.admissionNumber}</Td>
-                      <Td className="text-slate-600">{item.grade}{item.section ? ` - ${item.section}` : ""}</Td>
-                      <Td className="text-slate-600">{item.academicYearName}</Td>
-                      <Td className="tnum text-right font-medium">{formatMoney(item.amount)}</Td>
+                      <Td className="text-slate-600 w-[150px]">{item.admissionNumber}</Td>
+                      <Td className="text-slate-600 w-[150px]">{item.grade}{item.section ? ` - ${item.section}` : ""}</Td>
+                      <Td className="text-slate-600 w-[180px]">{item.academicYearName}</Td>
+                      <Td className="tnum text-right font-medium w-[160px]">{formatMoney(item.amount)}</Td>
                     </tr>
                     {expanded && statement?.enrollment.id === item.enrollmentId && (
                       <tr className="bg-slate-50">

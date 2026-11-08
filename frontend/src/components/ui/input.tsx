@@ -151,6 +151,8 @@ export function Field({
   error,
   required,
   htmlFor,
+  icon,
+  className,
   children,
 }: {
   label: string
@@ -158,11 +160,14 @@ export function Field({
   error?: string
   required?: boolean
   htmlFor?: string
+  icon?: ReactNode
+  className?: string
   children: ReactNode
 }) {
   return (
-    <label className="block space-y-1.5" htmlFor={htmlFor}>
-      <span className="text-[13px] font-medium text-slate-700">
+    <label className={cn("block space-y-1.5", className)} htmlFor={htmlFor}>
+      <span className="text-[13px] font-medium text-slate-700 flex items-center gap-2">
+        {icon ? <span className="shrink-0 text-slate-500">{icon}</span> : null}
         {label}
         {required ? (
           <span aria-hidden className="ml-0.5 text-rose-500">

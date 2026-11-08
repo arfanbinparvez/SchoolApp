@@ -36,15 +36,20 @@ export function Register({
 export function RegisterCell({
   label,
   value,
+  icon,
   hint,
 }: {
   label: string
   value: ReactNode
+  icon?: ReactNode
   hint?: string
 }) {
   return (
     <div className="border-t border-slate-200 px-4 py-3 first:border-t-0 sm:border-t-0">
-      <dt className="text-[12px] font-medium text-slate-500">{label}</dt>
+      <div className="flex items-center gap-2">
+        {icon ? <span className="shrink-0">{icon}</span> : null}
+        <dt className="text-[12px] font-medium text-slate-500">{label}</dt>
+      </div>
       <dd className="tnum mt-1 text-[22px] font-semibold leading-7 tracking-tight text-slate-900">{value}</dd>
       {hint ? <p className="mt-1 text-[11px] text-slate-500">{hint}</p> : null}
     </div>

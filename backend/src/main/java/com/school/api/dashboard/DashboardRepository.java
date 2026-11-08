@@ -49,13 +49,15 @@ public class DashboardRepository {
                 SELECT COUNT(DISTINCT f.id)
                 FROM family f
                 JOIN student s ON s.family_id = f.id
-                LEFT JOIN enrollment e ON e.student_id = s.id AND e.academic_year_id = :yearId
-                WHERE e.status IS NULL OR e.status = 'ACTIVE'
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM enrollment_discontinuation d
-                      WHERE d.enrollment_id = e.id
-                  )
+                JOIN enrollment e
+                  ON e.student_id = s.id
+                 AND e.academic_year_id = :yearId
+                 AND e.status = 'ACTIVE'
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM enrollment_discontinuation d
+                    WHERE d.enrollment_id = e.id
+                )
                 """, currentYearId);
 
         long totalClasses = count("SELECT COUNT(*) FROM class WHERE academic_year_id = :yearId", currentYearId);

@@ -1,12 +1,12 @@
 import { Fragment, useEffect, useMemo, useState } from "react"
-import { Link } from "react-router-dom"
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronDown, ChevronRight, Search } from "lucide-react"
+import { ChevronDown, ChevronRight, Search, Calendar, Wallet, CreditCard, Receipt, MessageSquare, Minus, Tag, AlertTriangle, Users, Building2 } from "lucide-react"
 import { PageHeader } from "@/components/layout/AppShell"
 import { Alert, EmptyState, LoadingState } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, StatCard } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { DateInput, Field, Input, Select } from "@/components/ui/input"
+import { Register, RegisterCell } from "@/components/ui/register"
 import { Table, TBody, Td, Th, THead } from "@/components/ui/table"
 import {
   createPayment,
@@ -18,7 +18,7 @@ import {
   type FinanceStatement,
   type StudentListItem,
 } from "@/lib/api"
-import { asBool, formatCurrency, formatDate, formatDateTime, todayIso } from "@/lib/format"
+import { asBool, classTitle, formatCurrency, formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format"
 
 type StudentSearch = {
   name?: string
@@ -120,10 +120,7 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
     (enrollment) => currentYear?.id === enrollment.academicYearId && enrollment.status.toLowerCase().includes("active"),
   ) ?? enrollments.find((enrollment) => enrollment.status.toLowerCase().includes("active")) ?? enrollments[0]
   const defaultEnrollmentId = defaultEnrollment?.id ?? null
-  const defaultExpandedEnrollmentIds = useMemo(
-    () => new Set(defaultEnrollmentId === null ? [] : [defaultEnrollmentId]),
-    [defaultEnrollmentId],
-  )
+  const defaultExpandedEnrollmentIds = useMemo<Set<number>>(() => new Set(), [])
   const expandedIds = expandedEnrollmentIds ?? defaultExpandedEnrollmentIds
 
   useEffect(() => {
@@ -148,154 +145,148 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
 
   const payableFeeKinds = statement?.dues.outstandingDues && statement.dues.outstandingDues > 0
     ? statement.dues.feeKinds.filter((fee) => fee.balance > 0)
-    : []
+    : statement?.dues.feeKinds ?? []
   const selectedFeeDue = payableFeeKinds.find((fee) => fee.feeKindId === Number(feeKindId))
   const selectedFeePaymentLimit = selectedFeeDue && statement
     ? Math.min(selectedFeeDue.balance, statement.dues.outstandingDues)
     : undefined
+
+  const isAdvance = statement?.dues.outstandingDues === 0 || !selectedFeeDue
 
   return (
     <div>
       <PageHeader
         eyebrow="Finance"
         title={statementOnly ? "Fee statement" : "Fee collection"}
-        description={statementOnly ? "Search for a student to review charges, payments, and dues across all enrollments." : "Find a student, review the combined amount due, and record a fee payment."}
+        description={statementOnly
+          ? "Search for a student to review charges, payments, and dues across all enrollments."
+          : "Find a student, review the combined amount due, and record a fee payment."}
       />
-      {!statementOnly ? (
-        <Card className="mb-5">
-          <div className="flex flex-wrap gap-2">
-            <Link to="/finance/fee-kinds"><Button variant="outline" size="sm">Manage fee types</Button></Link>
-            <Link to="/finance/fee-structures"><Button variant="outline" size="sm">Manage fee structures</Button></Link>
-            <Link to="/finance/concessions"><Button variant="outline" size="sm">Manage concessions</Button></Link>
-          </div>
-        </Card>
-      ) : null}
-
-      <Card className="mb-5">
-        <div className="mb-4">
-          <h2 className="text-base font-semibold text-slate-900">Find a student</h2>
-          <p className="mt-1 text-sm text-slate-500">Search by name, father name, or admission number, or narrow the results by class.</p>
-        </div>
-        {selectedStudent ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50 p-4">
-            <div>
-              <p className="font-semibold text-teal-950">{selectedStudent.name}</p>
-              <p className="mt-0.5 text-sm text-teal-800">Admission no. {selectedStudent.admissionNumber} · {selectedStudent.className ?? "Class unavailable"}</p>
+          <Card className="mb-5">
+            <div className="mb-4">
+              <h2 className="text-base font-semibold text-slate-900">Find a student</h2>
+              <p className="mt-1 text-sm text-slate-500">Search by name, father name, or admission number, or narrow the results by class.</p>
             </div>
-            <Button type="button" variant="outline" onClick={() => {
-              setSelectedStudent(null)
-              setSelectedStudentId(null)
-              setEnrollmentId("")
-              setFeeKindId("")
-              setAmount("")
-              setExpandedFeeKindKey(null)
-              setExpandedEnrollmentIds(null)
-            }}>Change student</Button>
-          </div>
-        ) : (
-          <>
-            <form
-              className="grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto] xl:items-end"
-              onSubmit={(event) => {
-                event.preventDefault()
-                const name = studentName.trim()
-                const father = fatherName.trim()
-                const admission = admissionNumber.trim()
-                if (!name && !father && !admission) return
+          {selectedStudent ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50 p-4">
+              <div>
+                <p className="font-semibold text-teal-950">{selectedStudent.name}</p>
+                <p className="mt-0.5 text-sm text-teal-800">Admission no. {selectedStudent.admissionNumber} · {selectedStudent.className ?? "Class unavailable"}</p>
+              </div>
+              <Button type="button" onClick={() => {
+                setSelectedStudent(null)
+                setSelectedStudentId(null)
                 setEnrollmentId("")
                 setFeeKindId("")
                 setAmount("")
                 setExpandedFeeKindKey(null)
                 setExpandedEnrollmentIds(null)
-                setSubmittedSearch({
-                  name: name || undefined,
-                  fatherName: father || undefined,
-                  admissionNumber: admission || undefined,
-                  includeDiscontinued: true,
-                })
-              }}
-            >
-              <Field label="Student name" htmlFor="fee-collection-student-name">
-                <Input id="fee-collection-student-name" value={studentName} onChange={(event) => setStudentName(event.target.value)} placeholder="Enter student name" />
-              </Field>
-              <Field label="Admission number" htmlFor="fee-collection-admission-number">
-                <Input id="fee-collection-admission-number" value={admissionNumber} onChange={(event) => setAdmissionNumber(event.target.value)} placeholder="Enter admission number" />
-              </Field>
-              <Field label="Father name" htmlFor="fee-collection-father-name">
-                <Input id="fee-collection-father-name" value={fatherName} onChange={(event) => setFatherName(event.target.value)} placeholder="Enter father name" />
-              </Field>
-              <Button type="submit" disabled={!studentName.trim() && !fatherName.trim() && !admissionNumber.trim()}>
-                <Search aria-hidden className="h-4 w-4" />
-                Search students
-              </Button>
-            </form>
-            {yearsQuery.error instanceof Error ? <div className="mt-3"><Alert tone="warning">Could not load the current academic year: {yearsQuery.error.message}</Alert></div> : null}
-            {studentsQuery.error instanceof Error ? <div className="mt-3"><Alert tone="error">{studentsQuery.error.message}</Alert></div> : null}
-            {(studentsQuery.data ?? []).length > 0 ? (
-              <div className="mt-4 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
-                {(studentsQuery.data ?? []).map((student) => (
-                  <button
-                    key={student.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedStudentId(student.id)
-                      setSelectedStudent(student)
-                      setEnrollmentId("")
-                      setFeeKindId("")
-                      setAmount("")
-                      setExpandedFeeKindKey(null)
-                      setExpandedEnrollmentIds(null)
-                    }}
-                    className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left hover:bg-slate-50"
-                  >
-                    <span className="font-medium text-slate-900">{student.name}</span>
-                    <span className="text-sm text-slate-600">{student.fatherName ? `Father: ${student.fatherName} · ` : ""}Admission no. {student.admissionNumber} · {student.className ?? "Class unavailable"}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {submittedSearch && !studentsQuery.isLoading && !studentsQuery.error && (studentsQuery.data ?? []).length === 0 ? (
-              <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">No students matched these search details.</p>
-            ) : null}
-            {studentsQuery.isLoading ? <div className="mt-4"><LoadingState label="Searching students..." /></div> : null}
-          </>
-        )}
-        {selectedStudent ? (
-          <div className="mt-4">
-            <p className="mb-2 text-sm font-medium text-slate-700">
-              {statementOnly
-                ? "Fee details for every enrollment are listed below."
-                : "The current enrollment is selected automatically. Choose another enrollment only when payment should be recorded there."}
-            </p>
-            {enrollmentsQuery.isLoading ? <LoadingState label="Loading enrollments..." /> : null}
-            {enrollmentsQuery.error instanceof Error ? <Alert tone="error">{enrollmentsQuery.error.message}</Alert> : null}
-            {!enrollmentsQuery.isLoading && !enrollmentsQuery.error && enrollments.length === 0 ? <p className="text-sm text-slate-500">No enrollments were found for this student.</p> : null}
-            {!statementOnly && enrollments.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {enrollments.map((enrollment) => {
-                  const selected = Number(enrollmentId) === enrollment.id
-                  return (
+              }}><Users className="mr-2 h-4 w-4" /> Change student</Button>
+            </div>
+          ) : (
+            <>
+              <form
+                className="grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto] xl:items-end"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const name = studentName.trim()
+                  const father = fatherName.trim()
+                  const admission = admissionNumber.trim()
+                  if (!name && !father && !admission) return
+                  setEnrollmentId("")
+                  setFeeKindId("")
+                  setAmount("")
+                  setExpandedFeeKindKey(null)
+                  setExpandedEnrollmentIds(null)
+                  setSubmittedSearch({
+                    name: name || undefined,
+                    fatherName: father || undefined,
+                    admissionNumber: admission || undefined,
+                    includeDiscontinued: true,
+                  })
+                }}
+              >
+                <Field label="Student name" htmlFor="fee-collection-student-name" icon={<Users className="h-4 w-4" />}>
+                  <Input id="fee-collection-student-name" value={studentName} onChange={(event) => setStudentName(event.target.value)} placeholder="Enter student name" />
+                </Field>
+                <Field label="Admission number" htmlFor="fee-collection-admission-number" icon={<Tag className="h-4 w-4" />}>
+                  <Input id="fee-collection-admission-number" value={admissionNumber} onChange={(event) => setAdmissionNumber(event.target.value)} placeholder="Enter admission number" />
+                </Field>
+                <Field label="Father name" htmlFor="fee-collection-father-name" icon={<Users className="h-4 w-4" />}>
+                  <Input id="fee-collection-father-name" value={fatherName} onChange={(event) => setFatherName(event.target.value)} placeholder="Enter father name" />
+                </Field>
+                <Button type="submit" disabled={!studentName.trim() && !fatherName.trim() && !admissionNumber.trim()}>
+                  <Search aria-hidden className="h-4 w-4" />
+                  Search students
+                </Button>
+              </form>
+              {yearsQuery.error instanceof Error ? <div className="mt-3"><Alert tone="warning">Could not load the current academic year: {yearsQuery.error.message}</Alert></div> : null}
+              {studentsQuery.error instanceof Error ? <div className="mt-3"><Alert tone="error">{studentsQuery.error.message}</Alert></div> : null}
+              {(studentsQuery.data ?? []).length > 0 ? (
+                <div className="mt-4 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+                  {(studentsQuery.data ?? []).map((student) => (
                     <button
-                      key={enrollment.id}
+                      key={student.id}
                       type="button"
                       onClick={() => {
-                        setEnrollmentId(String(enrollment.id))
+                        setSelectedStudentId(student.id)
+                        setSelectedStudent(student)
+                        setEnrollmentId("")
                         setFeeKindId("")
                         setAmount("")
                         setExpandedFeeKindKey(null)
+                        setExpandedEnrollmentIds(null)
                       }}
-                      className={`rounded-xl border px-3 py-2 text-left transition ${selected ? "border-teal-400 bg-teal-50 text-teal-950" : "border-slate-200 hover:border-teal-300 hover:bg-teal-50/60"}`}
+                      className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left hover:bg-slate-50"
                     >
-                      <span className="block text-sm font-medium">{enrollment.grade}{enrollment.section ? ` - ${enrollment.section}` : ""}</span>
-                      <span className="mt-0.5 block text-xs text-slate-600">{enrollment.academicYear} · {enrollment.status}</span>
+                      <span className="font-medium text-slate-900">{student.name}</span>
+                      <span className="text-sm text-slate-600">{student.fatherName ? `Father: ${student.fatherName} · ` : ""}Admission no. {student.admissionNumber} · {student.className ?? "Class unavailable"}</span>
                     </button>
-                  )
-                })}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </Card>
+                  ))}
+                </div>
+              ) : null}
+              {submittedSearch && !studentsQuery.isLoading && !studentsQuery.error && (studentsQuery.data ?? []).length === 0 ? (
+                <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">No students matched these search details.</p>
+              ) : null}
+              {studentsQuery.isLoading ? <div className="mt-4"><LoadingState label="Searching students..." /></div> : null}
+            </>
+          )}
+          {selectedStudent ? (
+            <div className="mt-4">
+              <p className="mb-2 text-sm font-medium text-slate-700">
+                {statementOnly
+                  ? "Fee details for every enrollment are listed below."
+                  : "The current enrollment is selected automatically. Choose another enrollment only when payment should be recorded there."}
+              </p>
+              {enrollmentsQuery.isLoading ? <LoadingState label="Loading enrollments..." /> : null}
+              {enrollmentsQuery.error instanceof Error ? <Alert tone="error">{enrollmentsQuery.error.message}</Alert> : null}
+              {!enrollmentsQuery.isLoading && !enrollmentsQuery.error && enrollments.length === 0 ? <p className="text-sm text-slate-500">No enrollments were found for this student.</p> : null}
+              {enrollments.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {enrollments.map((enrollment) => {
+                    const selected = Number(enrollmentId) === enrollment.id
+                    return (
+                      <button
+                        key={enrollment.id}
+                        type="button"
+                        onClick={() => {
+                          setEnrollmentId(String(enrollment.id))
+                          setFeeKindId("")
+                          setAmount("")
+                          setExpandedFeeKindKey(null)
+                        }}
+                        className={`rounded-xl border px-3 py-2 text-left transition ${selected ? "border-teal-400 bg-teal-50 text-teal-950" : "border-slate-200 hover:border-teal-300 hover:bg-teal-50/60"}`}
+                      >
+                        <span className="block text-sm font-medium">{enrollment.grade}{enrollment.section ? ` - ${enrollment.section}` : ""}</span>
+                        <span className="mt-0.5 block text-xs text-slate-600">{enrollment.academicYear} · {enrollment.status}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </Card>
 
       {!selectedStudent ? (
         <EmptyState title="Search for a student">
@@ -314,7 +305,7 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
           <Card>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Student fee statement</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Student fee summary</p>
                 <h2 className="mt-1 text-xl font-semibold text-slate-900">{selectedStudent.name}</h2>
                 <p className="mt-1 text-sm text-slate-600">Admission no. {selectedStudent.admissionNumber} · {enrollments.length} {enrollments.length === 1 ? "enrollment" : "enrollments"}</p>
               </div>
@@ -326,124 +317,207 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
             {pendingStatementCount > 0 ? (
               <div className="mt-4"><Alert tone="warning">Loading fee details for {pendingStatementCount} {pendingStatementCount === 1 ? "enrollment" : "enrollments"}.</Alert></div>
             ) : null}
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <StatCard label="Total charges" value={formatCurrency(aggregateDues.totalCharges)} />
-              <StatCard label="Total payments" value={formatCurrency(aggregateDues.totalPayments)} />
-              <StatCard label="Concession" value={formatCurrency(aggregateDues.concessionAmount)} />
-              <StatCard label="Outstanding due" value={formatCurrency(aggregateDues.outstandingDues)} />
+            <div className="mt-4">
+              <Register columns={4}>
+                <RegisterCell label="Total charges" value={formatMoney(aggregateDues.totalCharges)} hint="All fee charges across enrollments" />
+                <RegisterCell label="Total payments" value={formatMoney(aggregateDues.totalPayments)} hint="All payments received across enrollments" />
+                <RegisterCell label="Concession" value={formatMoney(aggregateDues.concessionAmount)} hint="Concessions applied across enrollments" />
+                <RegisterCell label="Amount due" value={formatMoney(aggregateDues.outstandingDues)} hint="Still unpaid across all enrollments" />
+              </Register>
             </div>
             <p className="mt-3 text-xs text-slate-500">Totals include every enrollment listed below, including dues from previous academic years.</p>
           </Card>
 
-          {statementEntries.map((entry) => {
-            const enrollment = entry.enrollment
-            const enrollmentStatement = entry.query.data
-            const dues = enrollmentStatement?.dues
-            const expanded = expandedIds.has(enrollment.id)
-            const isPaymentEnrollment = Number(enrollmentId) === enrollment.id
-            return (
-              <Card key={enrollment.id} className="overflow-hidden p-0">
-                <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+          <div className="space-y-2">
+            {statementEntries.map((entry) => {
+              const enrollment = entry.enrollment
+              const enrollmentStatement = entry.query.data
+              const dues = enrollmentStatement?.dues
+              const expanded = expandedIds.has(enrollment.id)
+              const isPaymentEnrollment = Number(enrollmentId) === enrollment.id
+              const hasPendingDues = Boolean(dues?.outstandingDues && dues.outstandingDues > 0)
+              const rowSelected = isPaymentEnrollment || expanded
+              return (
+                <div
+                  key={enrollment.id}
+                  className={`overflow-hidden rounded-xl border bg-white shadow-sm border-l-4 ${
+                    rowSelected
+                      ? "border-teal-600 bg-teal-50/60 border-teal-500"
+                      : hasPendingDues && !expanded
+                      ? "border-amber-500 bg-amber-50"
+                      : "border-slate-200 border-transparent"
+                  }`}
+                >
                   <button
                     type="button"
                     aria-expanded={expanded}
-                    onClick={() => setEnrollmentExpanded(enrollment.id, !expanded)}
-                    className="flex min-w-0 items-center gap-3 text-left"
+                    onClick={() => {
+                      setEnrollmentId(String(enrollment.id))
+                      setFeeKindId("")
+                      setAmount("")
+                      setExpandedFeeKindKey(null)
+                      setEnrollmentExpanded(enrollment.id, !expanded)
+                    }}
+                    className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-slate-50"
                   >
-                    {expanded ? <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-slate-500" /> : <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-slate-500" />}
-                    <span className="min-w-0">
-                      <span className="block font-semibold text-slate-900">{enrollment.grade}{enrollment.section ? ` - ${enrollment.section}` : ""}</span>
-                      <span className="mt-0.5 block text-sm text-slate-600">{enrollment.academicYear} · {enrollment.status}</span>
-                    </span>
-                  </button>
-                  <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
-                    <EnrollmentTotal label="Charges" value={dues?.totalCharges} loading={entry.query.isLoading} />
-                    <EnrollmentTotal label="Payments" value={dues?.totalPayments} loading={entry.query.isLoading} />
-                    <EnrollmentTotal label="Concession" value={dues?.concessionAmount} loading={entry.query.isLoading} />
-                    <EnrollmentTotal label="Outstanding" value={dues?.outstandingDues} loading={entry.query.isLoading} />
-                  </div>
-                </div>
-                {expanded ? (
-                  <div className="border-t border-slate-200 p-5">
-                    {entry.query.isLoading ? (
-                      <LoadingState label="Loading enrollment fees..." />
-                    ) : entry.query.error instanceof Error ? (
-                      <Alert tone="error">{entry.query.error.message}</Alert>
-                    ) : enrollmentStatement ? (
-                      <div className="space-y-5">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Enrollment statement</p>
-                            <p className="mt-1 text-sm text-slate-600">{enrollmentStatement.enrollment.studentName} · Admission no. {enrollmentStatement.enrollment.admissionNumber}</p>
-                          </div>
-                          {!statementOnly ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={isPaymentEnrollment ? "secondary" : "outline"}
-                              onClick={() => {
-                                setEnrollmentId(String(enrollment.id))
-                                setFeeKindId("")
-                                setAmount("")
-                                setExpandedFeeKindKey(null)
-                              }}
-                            >
-                              {isPaymentEnrollment ? "Payment enrollment" : "Use for payment"}
-                            </Button>
-                          ) : null}
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                          <StatCard label="Charges" value={formatCurrency(enrollmentStatement.dues.totalCharges)} />
-                          <StatCard label="Payments" value={formatCurrency(enrollmentStatement.dues.totalPayments)} />
-                          <StatCard label="Concession" value={formatCurrency(enrollmentStatement.dues.concessionAmount)} />
-                          <StatCard label="Outstanding due" value={formatCurrency(enrollmentStatement.dues.outstandingDues)} />
-                        </div>
-                        <FeeKindDuesTable
-                          statement={enrollmentStatement}
-                          expandedKey={expandedFeeKindKey}
-                          onExpandedKeyChange={setExpandedFeeKindKey}
-                        />
-                        {statementOnly ? <StatementActivity statement={enrollmentStatement} /> : null}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`font-semibold text-slate-900 ${isPaymentEnrollment ? "text-teal-900" : ""}`}>
+                          {classTitle(enrollment.grade, enrollment.section)}
+                        </span>
+                        <span className={`text-[10px] font-medium ${isPaymentEnrollment ? "text-teal-700" : "text-slate-400"}`}>
+                          {enrollment.academicYear} · {enrollment.status}
+                        </span>
                       </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </Card>
-            )
-          })}
+                      {!expanded && hasPendingDues ? (
+                        <p className="mt-1.5 flex items-center gap-1 text-[10px] font-semibold text-amber-700">
+                          <AlertTriangle className="h-3 w-3 shrink-0" /> Attention needed: Pending dues
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="hidden sm:flex items-center gap-4 text-right">
+                      <div className="text-right">
+                        <p className="text-[10px] font-medium text-slate-500">Charges</p>
+                        <p className={`tnum text-sm font-semibold ${isPaymentEnrollment ? "text-teal-800" : "text-slate-900"}`}>
+                          {dues ? formatCurrency(dues.totalCharges) : "—"}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] font-medium text-slate-500">Paid</p>
+                        <p className={`tnum text-sm font-semibold ${isPaymentEnrollment ? "text-teal-800" : "text-slate-900"}`}>
+                          {dues ? formatCurrency(dues.totalPayments) : "—"}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] font-medium text-slate-500">Concession</p>
+                        <p className={`tnum text-sm font-semibold text-slate-900`}>
+                          {dues ? formatCurrency(dues.concessionAmount) : "—"}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] font-medium text-slate-500">Due</p>
+                        <p className={`tnum text-sm font-semibold ${isPaymentEnrollment ? "text-teal-800" : "text-slate-900"}`}>
+                          {dues ? formatCurrency(dues.outstandingDues) : "—"}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="shrink-0">
+                      {expanded ? <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-slate-500" /> : <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-slate-500" />}
+                    </div>
+                  </button>
+                  {expanded ? (
+                    <div className="border-t border-slate-200 p-5">
+                      {entry.query.isLoading ? (
+                        <LoadingState label="Loading enrollment fees..." />
+                      ) : entry.query.error instanceof Error ? (
+                        <Alert tone="error">{entry.query.error.message}</Alert>
+                      ) : enrollmentStatement ? (
+                        <div className="space-y-5">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Enrollment statement</p>
+                              <p className="mt-1 text-sm text-slate-600">{enrollmentStatement.enrollment.studentName} · Admission no. {enrollmentStatement.enrollment.admissionNumber}</p>
+                            </div>
+                            {!statementOnly ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isPaymentEnrollment ? "secondary" : "outline"}
+                                onClick={() => {
+                                  setEnrollmentId(String(enrollment.id))
+                                  setFeeKindId("")
+                                  setAmount("")
+                                  setExpandedFeeKindKey(null)
+                                }}
+                              >
+                                {isPaymentEnrollment ? "Payment enrollment" : "Use for payment"}
+                              </Button>
+                            ) : null}
+                          </div>
+                          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                            <StatCardInline label="Charges" value={formatCurrency(enrollmentStatement.dues.totalCharges)} />
+                            <StatCardInline label="Payments" value={formatCurrency(enrollmentStatement.dues.totalPayments)} />
+                            <StatCardInline label="Concession" value={formatCurrency(enrollmentStatement.dues.concessionAmount)} />
+                            <StatCardInline label="Amount due" value={formatCurrency(enrollmentStatement.dues.outstandingDues)} />
+                          </div>
+                          <FeeKindDuesTable
+                            statement={enrollmentStatement}
+                            expandedKey={expandedFeeKindKey}
+                            onExpandedKeyChange={setExpandedFeeKindKey}
+                          />
+                          {statementOnly ? <StatementActivity statement={enrollmentStatement} /> : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })}
+          </div>
 
           {!statementOnly && statement ? (
             <Card>
-              <h3 className="mb-1 text-lg font-semibold">Record payment</h3>
-              <p className="mb-3 text-sm text-slate-600">
-                Recording for {statement.enrollment.academicYearName} · {statement.enrollment.grade}{statement.enrollment.section ? ` - ${statement.enrollment.section}` : ""}. The totals above include all enrollments.
-              </p>
-              <form className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-5" onSubmit={(event) => { event.preventDefault(); paymentMutation.mutate() }}>
-                <Field label="Fee type">
+              <div className="flex items-center justify-between gap-3 mb-3">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900">Record payment</h3>
+              </div>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium ${isAdvance ? "bg-amber-50 text-amber-800 border border-amber-200" : "bg-teal-50 text-teal-800 border border-teal-200"}`}>
+                  {isAdvance ? (
+                    <>
+                      <AlertTriangle className="h-3.5 w-3.5" /> Advance payment
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="h-3.5 w-3.5" /> Settle dues
+                    </>
+                  )}
+                </span>
+              </div>
+              <form className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" onSubmit={(event) => { event.preventDefault(); paymentMutation.mutate() }}>
+                <Field label="For enrollment" icon={<Building2 className="h-4 w-4" />} className="xl:col-span-4">
+                  <span className="block text-[13px] font-semibold text-slate-900">{classTitle(statement.enrollment.grade, statement.enrollment.section)}</span>
+                  <span className="block text-[11px] text-slate-500">{statement.enrollment.academicYearName} · {statement.enrollment.status}</span>
+                </Field>
+                <Field label="Fee type" icon={<Tag className="h-4 w-4" />}>
                   <Select value={feeKindId} onChange={(event) => setFeeKindId(event.target.value)} required>
                     <option value="">Select fee</option>
-                    {payableFeeKinds.map((fee) => <option key={fee.feeKindId} value={fee.feeKindId}>{fee.feeKindName} · Due {formatCurrency(Math.min(fee.balance, statement.dues.outstandingDues))}</option>)}
+                    {payableFeeKinds.map((fee) => (
+                      <option key={fee.feeKindId} value={fee.feeKindId}>
+                        {fee.feeKindName} · Due {formatCurrency(Math.min(fee.balance, statement.dues.outstandingDues))}
+                      </option>
+                    ))}
                   </Select>
-                  {payableFeeKinds.length === 0 ? <p className="mt-1 text-xs text-slate-500">No fee-kind dues are available to pay for this enrollment.</p> : null}
+                  {payableFeeKinds.length === 0 ? <p className="mt-1 text-xs text-slate-500">No fee types are available to pay for this enrollment.</p> : null}
                 </Field>
-                <Field label="Amount">
+                <Field label="Amount to pay (₹)" icon={<Wallet className="h-4 w-4" />}>
                   <Input type="number" min="0.01" max={selectedFeePaymentLimit} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={!selectedFeeDue} />
                   {selectedFeePaymentLimit ? <p className="mt-1 text-xs text-slate-500">Payable for this fee: {formatCurrency(selectedFeePaymentLimit)}</p> : null}
+                  {isAdvance ? <p className="mt-1 text-xs text-slate-500">Enter any amount to record an advance payment.</p> : null}
                 </Field>
-                <Field label="Paid on"><DateInput value={paidOn} onChange={setPaidOn} required /></Field>
-                <Field label="Mode">
+                <Field label="Date paid" icon={<Calendar className="h-4 w-4" />}>
+                  <DateInput value={paidOn} onChange={setPaidOn} required />
+                </Field>
+                <Field label="Payment source" icon={<CreditCard className="h-4 w-4" />}>
                   <Select value={paymentMode} onChange={(event) => setPaymentMode(event.target.value)}>
                     <option value="cash">Cash</option><option value="upi">UPI</option><option value="cheque">Cheque</option><option value="bank">Bank</option>
                   </Select>
                 </Field>
-                <Field label="Receipt number"><Input value={receiptNumber} onChange={(event) => setReceiptNumber(event.target.value)} /></Field>
-                <Field label="Remarks"><Input value={remarks} onChange={(event) => setRemarks(event.target.value)} /></Field>
-                <Field label="Concession amount"><Input type="number" min="0" step="0.01" value={concessionAmount} onChange={(event) => setConcessionAmount(event.target.value)} /></Field>
-                <Field label="Concession reason"><Input value={concessionReason} onChange={(event) => setConcessionReason(event.target.value)} /></Field>
-                <div className="xl:col-span-5">
+                <Field label="Receipt no." icon={<Receipt className="h-4 w-4" />}>
+                  <Input value={receiptNumber} onChange={(event) => setReceiptNumber(event.target.value)} />
+                </Field>
+                <Field label="Notes" icon={<MessageSquare className="h-4 w-4" />} htmlFor="payment-remarks" className="lg:col-span-2 xl:col-span-2">
+                  <Input id="payment-remarks" value={remarks} onChange={(event) => setRemarks(event.target.value)} />
+                </Field>
+                <Field label="Concession amount" icon={<Minus className="h-4 w-4" />}>
+                  <Input type="number" min="0" step="0.01" value={concessionAmount} onChange={(event) => setConcessionAmount(event.target.value)} />
+                </Field>
+                <Field label="Concession reason" icon={<MessageSquare className="h-4 w-4" />} htmlFor="payment-concession-reason" className="lg:col-span-2 xl:col-span-2">
+                  <Input id="payment-concession-reason" value={concessionReason} onChange={(event) => setConcessionReason(event.target.value)} />
+                </Field>
+                <div className="col-span-full">
                   {paymentMutation.error instanceof Error ? <Alert tone="error">{paymentMutation.error.message}</Alert> : null}
                   {paymentMutation.isSuccess ? <Alert tone="success">Payment recorded.</Alert> : null}
-                  <Button type="submit" className="mt-3" disabled={paymentMutation.isPending || !selectedFeePaymentLimit || !amount || Number(amount) > selectedFeePaymentLimit}>{paymentMutation.isPending ? "Saving..." : "Save payment"}</Button>
+                  <Button type="submit" className="mt-3 w-auto" disabled={paymentMutation.isPending || !selectedFeePaymentLimit || !amount || Number(amount) > selectedFeePaymentLimit}>{paymentMutation.isPending ? "Saving..." : "Save payment"}</Button>
                 </div>
               </form>
             </Card>
@@ -454,11 +528,11 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
   )
 }
 
-function EnrollmentTotal({ label, value, loading = false }: { label: string; value?: number; loading?: boolean }) {
+function StatCardInline({ label, value }: { label: string; value: string }) {
   return (
     <div className="text-right">
       <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{label}</p>
-      <p className="tnum mt-0.5 text-sm font-semibold text-slate-900">{loading ? "…" : value === undefined ? "—" : formatCurrency(value)}</p>
+      <p className="tnum mt-0.5 text-sm font-semibold text-slate-900">{value}</p>
     </div>
   )
 }
@@ -474,10 +548,10 @@ function FeeKindDuesTable({
 }) {
   return (
     <div>
-      <h3 className="mb-3 text-lg font-semibold">Fee totals by kind</h3>
+      <h3 className="mb-3 text-lg font-semibold text-slate-900">Fee totals by type</h3>
       {statement.dues.feeKinds.length ? (
         <Table>
-          <THead><Th>Fee</Th><Th className="text-right">Charged</Th><Th className="text-right">Paid</Th><Th className="text-right">Concession</Th><Th className="text-right">Remaining due</Th></THead>
+          <THead><Th>Fee type</Th><Th className="text-right">Charged</Th><Th className="text-right">Paid</Th><Th className="text-right">Concession</Th><Th className="text-right">Still due</Th></THead>
           <TBody>
             {statement.dues.feeKinds.map((fee) => {
               const monthTotals = new Map<string, { total: number; count: number }>()
@@ -535,19 +609,19 @@ function StatementActivity({ statement }: { statement: FinanceStatement }) {
   return (
     <div className="grid gap-5 lg:grid-cols-2">
       <Card>
-        <h3 className="mb-3 text-lg font-semibold">Charges</h3>
+        <h3 className="mb-3 text-lg font-semibold text-slate-900">Charges</h3>
         <Table>
-          <THead><Th>Fee</Th><Th>Date</Th><Th className="text-right">Amount</Th></THead>
+          <THead><Th>Fee type</Th><Th>Date</Th><Th className="text-right">Amount</Th></THead>
           <TBody>
             {statement.charges.map((charge) => <tr key={charge.id}><Td>{charge.feeKindName}</Td><Td>{formatDate(charge.chargeDate)}</Td><Td className="tnum text-right">{formatCurrency(charge.amount)}</Td></tr>)}
           </TBody>
         </Table>
       </Card>
       <Card>
-        <h3 className="mb-3 text-lg font-semibold">Payments</h3>
+        <h3 className="mb-3 text-lg font-semibold text-slate-900">Payments</h3>
         <Table>
           <THead>
-            <Th>Fee</Th>
+            <Th>Fee type</Th>
             <Th>Date</Th>
             <Th className="text-right">Amount</Th>
             <Th className="text-right">Concession</Th>
@@ -560,17 +634,9 @@ function StatementActivity({ statement }: { statement: FinanceStatement }) {
                 <Td>{payment.feeKindName}</Td>
                 <Td>{formatDateTime(payment.createdAt)}</Td>
                 <Td className="tnum text-right">{formatCurrency(payment.amount)}</Td>
-                <Td className="tnum text-right">
-                  {payment.concessionAmount ? formatCurrency(payment.concessionAmount) : "—"}
-                </Td>
-                <Td className="tnum text-right">
-                  {payment.concessionAmount ? payment.concessionReason || "—" : "—"}
-                </Td>
-                <Td className="tnum text-right">
-                  {formatCurrency(
-                    payment.amount + (payment.concessionAmount ?? 0)
-                  )}
-                </Td>
+                <Td className="tnum text-right">{payment.concessionAmount ? formatCurrency(payment.concessionAmount) : "—"}</Td>
+                <Td className="tnum text-right">{payment.concessionAmount ? payment.concessionReason || "—" : "—"}</Td>
+                <Td className="tnum text-right">{formatCurrency(payment.amount + (payment.concessionAmount ?? 0))}</Td>
               </tr>
             ))}
           </TBody>

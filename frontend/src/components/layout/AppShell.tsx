@@ -4,6 +4,7 @@ import {
   Banknote,
   BookOpen,
   ChevronRight,
+  CreditCard,
   FileText,
   GraduationCap,
   LayoutDashboard,
@@ -15,6 +16,7 @@ import {
   PanelLeftOpen,
   Settings as SettingsIcon,
   SkipForward,
+  Tag,
   Users,
   X,
   type LucideIcon,
@@ -44,14 +46,17 @@ const navGroups: NavGroup[] = [
       { to: "/students/pass-out", label: "Pass out", icon: GraduationCap },
     ],
   },
-  {
-    label: "Accounts",
-    items: [
-      { to: "/finance", label: "Finance", icon: Banknote, end: true },
-      { to: "/transport", label: "Transport", icon: BusFront },
-      { to: "/reports", label: "Reports", icon: FileText },
-    ],
-  },
+    {
+      label: "Accounts",
+      items: [
+        { to: "/finance", label: "Finance", icon: Banknote, end: true },
+        { to: "/finance/fee-kinds", label: "Fee types", icon: CreditCard },
+        { to: "/finance/fee-structures", label: "Fee structures", icon: FileText },
+        { to: "/finance/concessions", label: "Concessions", icon: Tag },
+        { to: "/transport", label: "Transport", icon: BusFront },
+        { to: "/reports", label: "Reports", icon: FileText },
+      ],
+    },
   {
     label: "Administration",
     items: [{ to: "/settings", label: "Settings", icon: SettingsIcon }],
@@ -64,20 +69,9 @@ const workflowTabs = [
   { to: "/promotions", label: "Promotions" },
 ]
 
-const financeRoutes = [
-  "/finance",
-  "/finance/fee-kinds",
-  "/finance/fee-structures",
-  "/finance/concessions",
-  "/finance/fee-statement",
-  "/finance/fee-payments",
-]
 const financeTabs = [
   { to: "/finance", label: "Fee collection" },
   { to: "/finance/fee-statement", label: "Fee statement" },
-  { to: "/finance/fee-kinds", label: "Fee types" },
-  { to: "/finance/fee-structures", label: "Fee structures" },
-  { to: "/finance/concessions", label: "Concessions" },
 ]
 
 const PROFILE_KEY = "schoolapp.profile"
@@ -124,7 +118,7 @@ export function AppShell() {
   if (!user) return null
 
   const showWorkflowTabs = workflowRoutes.some((route) => pathname.startsWith(route))
-  const showFinanceTabs = financeRoutes.some((route) => pathname.startsWith(route))
+  const showFinanceTabs = pathname === "/finance" || pathname.startsWith("/finance/fee-statement")
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
@@ -314,12 +308,11 @@ export function AppShell() {
                       key={tab.to}
                       to={tab.to}
                       className={cn(
-                        "rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors",
+                        "rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors border",
                         isActive
-                          ? "bg-teal-50 font-semibold text-teal-900"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-                      )}
-                    >
+                          ? "bg-indigo-100 border-indigo-300 text-indigo-800 font-semibold shadow-sm"
+                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 border-transparent",
+                      )}>
                       {tab.label}
                     </NavLink>
                   )
