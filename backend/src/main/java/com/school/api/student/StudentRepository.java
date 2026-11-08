@@ -29,14 +29,12 @@ public class StudentRepository {
                        s.pen_number AS "penNumber",
                        s.gender,
                        s.date_of_birth AS "dateOfBirth",
-                       s.category_id AS "categoryId",
-                       c.name AS "categoryName",
+                       s.category,
                        s.religion,
                        s.email,
                        s.date_of_admission AS "dateOfAdmission",
                        s.remarks
                 FROM student s
-                JOIN category c ON c.id = s.category_id
                 WHERE s.id = :id
                 """)
                 .param("id", id)
@@ -50,13 +48,13 @@ public class StudentRepository {
 
         return jdbc.sql("""
                 INSERT INTO student (
-                    family_id, category_id, admission_number, name,
+                    family_id, category, admission_number, name,
                     aadhaar_number, aadhaar_shila_number, pen_number,
                     gender, date_of_birth, religion, email,
                     date_of_admission, remarks
                 )
                 VALUES (
-                    :familyId, :categoryId, :admissionNumber, :name,
+                    :familyId, :category, :admissionNumber, :name,
                     :aadhaarNumber, :aadhaarShilaNumber, :penNumber,
                     :gender, :dateOfBirth, :religion, :email,
                     :dateOfAdmission, :remarks
@@ -74,7 +72,7 @@ public class StudentRepository {
 
         return jdbc.sql("""
                 UPDATE student
-                SET category_id = :categoryId,
+                SET category = :category,
                     admission_number = :admissionNumber,
                     name = :name,
                     aadhaar_number = :aadhaarNumber,
@@ -125,31 +123,75 @@ public class StudentRepository {
 
     public List<StudentListItem> search(
             String q, Long classId, long yearId, int limit, int offset) {
+        return search(q, classId, yearId, null, null, null, limit, offset, false);
+    }
+
+    public List<StudentListItem> search(
+            String q, Long classId, long yearId, String name, String admissionNumber,
+            int limit, int offset) {
+        return search(q, classId, yearId, name, admissionNumber, null, limit, offset, false);
+    }
+
+    public List<StudentListItem> search(
+            String q, Long classId, Long yearId, String name, String admissionNumber,
+            String fatherName, int limit, int offset, boolean includeDiscontinued) {
 
         StringBuilder sql = new StringBuilder("""
-                SELECT s.id,
-                       s.admission_number AS "admissionNumber",
-                       s.name,
-                       concat_ws(' - ', c.grade, c.section) AS "className",
-                       f.father_name AS "fatherName",
-                       f.contact_number AS "contactNumber",
-                       EXISTS (
-                           SELECT 1
-                           FROM student o
-                           WHERE o.family_id = s.family_id
-                             AND o.id <> s.id
-                       ) AS "hasSiblings"
-                FROM student s
-                JOIN family f ON f.id = s.family_id
-                LEFT JOIN enrollment e
-                  ON e.student_id = s.id
-                 AND e.academic_year_id = :yearId
-                LEFT JOIN class c ON c.id = e.class_id
-                WHERE 1 = 1
+                SELECT id,
+                       admission_number AS "admissionNumber",
+                       name,
+                       concat_ws(' - ', grade, section) AS "className",
+                       father_name AS "fatherName",
+                       contact_number AS "contactNumber",
+                       has_siblings AS "hasSiblings"
+                FROM (
+                        SELECT s.id,
+                               s.admission_number,
+                               s.name,
+                               c.grade,
+                               c.section,
+                               f.father_name,
+                               f.contact_number,
+                               EXISTS (
+                                   SELECT 1
+                                   FROM student o
+                                   WHERE o.family_id = s.family_id
+                                     AND o.id <> s.id
+                               ) AS has_siblings,
+                               ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY e.id DESC) AS rn
+                        FROM student s
+                        JOIN family f ON f.id = s.family_id
+                        JOIN enrollment e
+                          ON e.student_id = s.id
+                        JOIN class c ON c.id = e.class_id
+                        WHERE 1 = 1
                 """);
 
+        // Restrict to a specific academic year only when one is provided.
+        // When searching discontinued / pass-out students across all sessions
+        // (includeDiscontinued=true with no year), search every academic year.
+        if (yearId != null) {
+            sql.append(" AND e.academic_year_id = :yearId ");
+        }
+
+        // By default only active, non-discontinued enrollments are searchable.
+        // When includeDiscontinued is true (fee collection for pass-out students),
+        // those filters are dropped so discontinued / pass-out students appear too.
+        if (!includeDiscontinued) {
+            sql.append("""
+                    AND e.status = 'ACTIVE'
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM enrollment_discontinuation d
+                        WHERE d.enrollment_id = e.id
+                    )
+                    """);
+        }
+
         Map<String, Object> p = new HashMap<>();
-        p.put("yearId", yearId);
+        if (yearId != null) {
+            p.put("yearId", yearId);
+        }
 
         if (q != null && !q.isBlank()) {
             sql.append("""
@@ -157,9 +199,29 @@ public class StudentRepository {
                          s.name ILIKE :pat
                          OR s.admission_number ILIKE :pat
                          OR f.contact_number LIKE :pat
+                         OR s.aadhaar_number ILIKE :pat
+                         OR s.pen_number ILIKE :pat
+                          OR f.mother_name ILIKE :pat
+                         OR f.father_name ILIKE :pat
+                         OR f.address ILIKE :pat
                      )
                     """);
             p.put("pat", "%" + q.trim() + "%");
+        }
+
+        if (name != null && !name.isBlank()) {
+            sql.append(" AND s.name ILIKE :namePattern");
+            p.put("namePattern", "%" + name.trim() + "%");
+        }
+
+        if (admissionNumber != null && !admissionNumber.isBlank()) {
+            sql.append(" AND s.admission_number ILIKE :admissionPattern");
+            p.put("admissionPattern", "%" + admissionNumber.trim() + "%");
+        }
+
+        if (fatherName != null && !fatherName.isBlank()) {
+            sql.append(" AND f.father_name ILIKE :fatherNamePattern");
+            p.put("fatherNamePattern", "%" + fatherName.trim() + "%");
         }
 
         if (classId != null) {
@@ -167,7 +229,11 @@ public class StudentRepository {
             p.put("classId", classId);
         }
 
-        sql.append(" ORDER BY s.name, s.id LIMIT :limit OFFSET :offset");
+        sql.append("""
+                ) sub
+                WHERE rn = 1
+                ORDER BY name, id LIMIT :limit OFFSET :offset
+                """);
 
         p.put("limit", limit);
         p.put("offset", offset);
@@ -178,10 +244,29 @@ public class StudentRepository {
                 .list();
     }
 
+    public long countActive(long yearId) {
+        return jdbc.sql("""
+                SELECT COUNT(DISTINCT s.id)
+                FROM student s
+                JOIN enrollment e
+                  ON e.student_id = s.id
+                 AND e.academic_year_id = :yearId
+                 AND e.status = 'ACTIVE'
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM enrollment_discontinuation d
+                    WHERE d.enrollment_id = e.id
+                )
+                """)
+                .param("yearId", yearId)
+                .query(Long.class)
+                .single();
+    }
+
     private Map<String, Object> params(StudentInput s) {
         Map<String, Object> p = new HashMap<>();
 
-        p.put("categoryId", s.categoryId());
+        p.put("category", s.category());
         p.put("admissionNumber", s.admissionNumber().trim());
         p.put("name", s.name().trim());
         p.put("aadhaarNumber", s.aadhaarNumber());

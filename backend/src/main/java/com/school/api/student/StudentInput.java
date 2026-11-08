@@ -48,8 +48,12 @@ public record StudentInput(
         @Past
         LocalDate dateOfBirth,
 
-        @NotNull
-        Long categoryId,
+        @NotBlank
+        @Pattern(
+                regexp = "General|SC|ST|OBC|Other",
+                message = "Invalid category"
+        )
+        String category,
 
         @NotBlank
         @Pattern(
@@ -69,3 +73,4 @@ public record StudentInput(
         String remarks
 
 ) {}
+

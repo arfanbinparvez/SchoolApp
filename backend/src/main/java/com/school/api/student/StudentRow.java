@@ -1,6 +1,7 @@
 package com.school.api.student;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 public record StudentRow(
         Long id,
@@ -11,10 +12,9 @@ public record StudentRow(
         String aadhaarShilaNumber,
         String penNumber,
         String gender,
-        LocalDate dateOfBirth,
-        Long categoryId,
-        String categoryName,
-        String religion,
+    LocalDate dateOfBirth,
+    String category,
+    String religion,
         String email,
         LocalDate dateOfAdmission,
         String remarks

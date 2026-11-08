@@ -6,3 +6,4 @@ public record SiblingCandidate(
         Family family,
         List<SiblingView> students
 ) {}
+

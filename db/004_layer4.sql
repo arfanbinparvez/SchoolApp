@@ -7,7 +7,7 @@ CREATE TABLE student_route (
                   REFERENCES enrollment(id) ON DELETE RESTRICT,
 
     route_id      INTEGER NOT NULL
-                  REFERENCES route(id) ON DELETE RESTRICT,
+                  REFERENCES route(id) ON DELETE CASCADE,
 
     start_date    DATE NOT NULL,
     end_date      DATE,
@@ -29,18 +29,18 @@ CREATE TABLE fee_charge (
                              REFERENCES enrollment(id) ON DELETE RESTRICT,
 
     fee_kind_id              INTEGER NOT NULL
-                             REFERENCES fee_kind(id) ON DELETE RESTRICT,
+                             REFERENCES fee_kind(id) ON DELETE CASCADE,
 
     fee_structure_id         INTEGER
                              REFERENCES fee_structure(id) ON DELETE RESTRICT,
 
     route_fare_id            INTEGER
-                             REFERENCES route_fare(id) ON DELETE RESTRICT,
+                             REFERENCES route_fare(id) ON DELETE CASCADE,
 
     charge_reference         VARCHAR(60) NOT NULL,
 
     amount                   NUMERIC(10,2) NOT NULL
-                             CHECK (amount > 0),
+                             CONSTRAINT fee_charge_amount_positive CHECK (amount > 0),
 
     charge_date              DATE NOT NULL,
 
@@ -48,12 +48,12 @@ CREATE TABLE fee_charge (
 
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-    -- Every charge must have exactly one source.
-    CHECK (
-        (fee_structure_id IS NOT NULL AND route_fare_id IS NULL)
-        OR
-        (fee_structure_id IS NULL AND route_fare_id IS NOT NULL)
-    ),
+    -- A charge references at most one source: a fee structure or a route fare.
+    -- Ad-hoc charges (e.g. promotion carry-forward of outstanding dues) have
+    -- neither source, so both columns may be NULL. Both columns may never be
+    -- set at the same time.
+    CONSTRAINT fee_charge_single_source
+    CHECK (fee_structure_id IS NULL OR route_fare_id IS NULL),
 
     -- Prevent duplicate charge generation.
     UNIQUE (enrollment_id, fee_kind_id, charge_reference)
@@ -75,7 +75,7 @@ CREATE TABLE fee_payment (
                    REFERENCES enrollment(id) ON DELETE RESTRICT,
 
     fee_kind_id    INTEGER NOT NULL
-                   REFERENCES fee_kind(id) ON DELETE RESTRICT,
+                   REFERENCES fee_kind(id) ON DELETE CASCADE,
 
     amount         NUMERIC(10,2) NOT NULL
                    CHECK (amount > 0),
@@ -90,6 +90,11 @@ CREATE TABLE fee_payment (
                    )),
 
     remarks        TEXT,
+
+    concession_amount  NUMERIC(10,2) NOT NULL DEFAULT 0
+                       CHECK (concession_amount >= 0),
+
+    concession_reason  TEXT,
 
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );

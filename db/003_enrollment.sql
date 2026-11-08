@@ -9,9 +9,13 @@ CREATE TABLE enrollment (
     concession_amount NUMERIC(10,2) NOT NULL DEFAULT 0
                       CHECK (concession_amount >= 0),
     concession_reason TEXT,
+    concession_frequency VARCHAR(10)
+                        CHECK (concession_frequency IN ('monthly', 'annually', 'one_time')),
 
     status            VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
                       CHECK (status IN ('ACTIVE', 'DISCONTINUED')),
+
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     UNIQUE (student_id, academic_year_id),
     UNIQUE (class_id, academic_year_id, roll_number)

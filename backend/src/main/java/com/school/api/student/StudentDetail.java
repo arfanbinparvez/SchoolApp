@@ -8,3 +8,4 @@ public record StudentDetail(
         List<SiblingView> siblings,
         boolean hasSiblings
 ) {}
+

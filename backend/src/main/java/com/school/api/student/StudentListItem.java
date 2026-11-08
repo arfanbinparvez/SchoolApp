@@ -9,3 +9,4 @@ public record StudentListItem(
         String contactNumber,
         boolean hasSiblings
 ) {}
+

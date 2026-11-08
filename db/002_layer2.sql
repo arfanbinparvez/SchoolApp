@@ -3,7 +3,8 @@ BEGIN;
 CREATE TABLE student (
     id                INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     family_id         INTEGER      NOT NULL REFERENCES family(id)   ON DELETE RESTRICT,
-    category_id       INTEGER      NOT NULL REFERENCES category(id) ON DELETE RESTRICT,
+    category          VARCHAR(20)  NOT NULL
+                      CHECK (category IN ('General', 'SC', 'ST', 'OBC', 'Other')),
     admission_number     VARCHAR(30)  NOT NULL UNIQUE,
     name              VARCHAR(100) NOT NULL,
     date_of_birth     DATE         NOT NULL,
@@ -22,7 +23,7 @@ CREATE TABLE student (
     created_at        TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_student_family   ON student (family_id);
-CREATE INDEX idx_student_category ON student (category_id);
+CREATE INDEX idx_student_category ON student (category);
 
 -- 2. CLASS-WISE FEE STRUCTURE
 CREATE TABLE fee_structure (
@@ -35,10 +36,12 @@ CREATE TABLE fee_structure (
                      REFERENCES academic_year(id) ON DELETE RESTRICT,
 
     fee_kind_id      INTEGER NOT NULL
-                     REFERENCES fee_kind(id) ON DELETE RESTRICT,
+                     REFERENCES fee_kind(id) ON DELETE CASCADE,
 
     amount           NUMERIC(10,2) NOT NULL
                      CHECK (amount >= 0),
+
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     UNIQUE (class_id, academic_year_id, fee_kind_id)
 );
@@ -46,7 +49,7 @@ CREATE TABLE route_fare (
     id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 
     route_id         INTEGER NOT NULL
-                     REFERENCES route(id) ON DELETE RESTRICT,
+                     REFERENCES route(id) ON DELETE CASCADE,
 
     academic_year_id INTEGER NOT NULL
                      REFERENCES academic_year(id) ON DELETE RESTRICT,
@@ -54,8 +57,32 @@ CREATE TABLE route_fare (
     monthly_fare     NUMERIC(10,2) NOT NULL
                      CHECK (monthly_fare >= 0),
 
+    fee_kind_id      INTEGER NOT NULL REFERENCES fee_kind(id) ON DELETE CASCADE,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+
     UNIQUE (route_id, academic_year_id)
 );
+
+-- Keep legacy/unlinked route fares in the Finance ledger under Transport.
+UPDATE route_fare rf
+   SET fee_kind_id = (
+       SELECT fk.id
+         FROM fee_kind fk
+        WHERE lower(trim(fk.name)) IN ('transport', 'transport fee')
+          AND fk.frequency = 'monthly'
+          AND fk.is_active = true
+        ORDER BY CASE lower(trim(fk.name)) WHEN 'transport' THEN 0 ELSE 1 END, fk.id
+        LIMIT 1
+   )
+ WHERE rf.fee_kind_id IS NULL
+   AND EXISTS (
+       SELECT 1
+         FROM fee_kind fk
+        WHERE lower(trim(fk.name)) IN ('transport', 'transport fee')
+          AND fk.frequency = 'monthly'
+          AND fk.is_active = true
+   );
+
 CREATE TABLE app_user (
     id            INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 
@@ -97,7 +124,7 @@ CREATE TABLE route_fare_history (
     id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 
     route_fare_id    INTEGER NOT NULL
-                     REFERENCES route_fare(id) ON DELETE RESTRICT,
+                     REFERENCES route_fare(id) ON DELETE CASCADE,
 
     old_amount       NUMERIC(10,2) NOT NULL
                      CHECK (old_amount >= 0),

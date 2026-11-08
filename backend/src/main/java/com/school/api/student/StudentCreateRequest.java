@@ -8,3 +8,4 @@ public record StudentCreateRequest(
         Long existingFamilyId,
         @Valid FamilyInput family
 ) {}
+

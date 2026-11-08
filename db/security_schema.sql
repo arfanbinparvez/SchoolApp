@@ -108,6 +108,12 @@ INSERT INTO permission (code, description) VALUES
 ('FEE_CHARGE_MANAGE',
  'Manage fee charges'),
 
+('CONCESSION_VIEW',
+ 'View student concessions'),
+
+('CONCESSION_MANAGE',
+ 'Manage student concessions'),
+
 ('PAYMENT_VIEW',
  'View payments and receipts'),
 
@@ -144,7 +150,7 @@ INSERT INTO permission (code, description) VALUES
 ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO role (name)
-VALUES ('SUPER_ADMIN')
+VALUES ('Admin')
 ON CONFLICT (name) DO NOTHING;
 
 INSERT INTO role_permission (role_id, permission_id)
@@ -156,7 +162,7 @@ SELECT
 FROM role r
 CROSS JOIN permission p
 
-WHERE r.name = 'SUPER_ADMIN'
+WHERE r.name = 'Admin'
 
 ON CONFLICT (role_id, permission_id) DO NOTHING;
 

@@ -27,7 +27,17 @@ function startPostgres() {
 }
 
 function startApi() {
-  apiProcess = spawn(JAVA, ['-jar', API_JAR], { stdio: 'inherit' });  
+  const env = {
+    ...process.env,
+    DB_URL: 'jdbc:postgresql://127.0.0.1:5432/school_dev',
+    DB_USER: 'school_app',
+    DB_PASSWORD: '123'
+  };
+
+  apiProcess = spawn(JAVA, ['-jar', API_JAR], {
+    stdio: 'inherit',
+    env
+  });
   console.log('api started, pid', apiProcess.pid);
   apiProcess.on('exit', (code) => console.log('api exited, code', code));
 }
@@ -130,15 +140,15 @@ function ensureDataDir() {
 function ensureDatabase() {
   const out = execFileSync(
     PSQL,
-    ['-h', 'localhost', '-p', '5433', '-U', 'postgres', '-tAc',
-     "SELECT 1 FROM pg_database WHERE datname='spike_db'"],
+    ['-h', 'localhost', '-p', '5432', '-U', 'school_app', '-tAc',
+     "SELECT 1 FROM pg_database WHERE datname='school_dev'"],
     { encoding: 'utf8' }
   );
   if (out.trim() !== '1') {
     console.log('first run: creating database');
     execFileSync(
       CREATEDB,
-      ['-h', 'localhost', '-p', '5433', '-U', 'postgres', 'spike_db'],
+      ['-h', 'localhost', '-p', '5432', '-U', 'school_app', 'school_dev'],
       { stdio: 'inherit' }
     );
   }

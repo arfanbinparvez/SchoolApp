@@ -1,0 +1,445 @@
+import { useState, useEffect } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "react-router-dom"
+import { ChevronRight } from "lucide-react"
+import { PageHeader } from "@/components/layout/AppShell"
+import { Alert, EmptyState, LoadingState } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { SidePanel } from "@/components/ui/side-panel"
+import { Table, TBody, Td, Th, THead } from "@/components/ui/table"
+import { listAllDiscontinued, listClasses, listYears, reactivateEnrollment } from "@/lib/api"
+import { formatDate } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import type { AcademicYear, SchoolClass } from "@/lib/api"
+
+function shortClass(grade?: string | null, section?: string | null) {
+  if (!grade) return "—"
+  return section ? `${grade}${section}` : grade
+}
+
+function duesBadge(duesStatus?: string | null) {
+  const status = (duesStatus ?? "").toUpperCase()
+  return status === "CLEARED" ? (
+    <Badge tone="success" dot>
+      Cleared
+    </Badge>
+  ) : (
+    <Badge tone="danger" dot>
+      Pending
+    </Badge>
+  )
+}
+
+export function DiscontinuedStudentsPage() {
+  const queryClient = useQueryClient()
+  const [duesFilter, setDuesFilter] = useState<"all" | "cleared" | "pending">("all")
+  const [reactivatePanel, setReactivatePanel] = useState<{ enrollmentId: number; studentName: string; reason: string } | null>(null)
+  const [reactivateReason, setReactivateReason] = useState("")
+  const [reactivateAcademicYearId, setReactivateAcademicYearId] = useState<number | null>(null)
+  const [reactivateClassId, setReactivateClassId] = useState<number | null>(null)
+  const [reactivateRollNumber, setReactivateRollNumber] = useState("")
+  const [reactivateYears, setReactivateYears] = useState<AcademicYear[]>([])
+  const [reactivateClasses, setReactivateClasses] = useState<SchoolClass[]>([])
+  const [reactivateErrors, setReactivateErrors] = useState<{
+    reason?: string
+    academicYearId?: string
+    classId?: string
+    rollNumber?: string
+  }>({})
+  const [reactivateFormError, setReactivateFormError] = useState<string | null>(null)
+
+  const query = useQuery({
+    queryKey: ["discontinued", duesFilter],
+    queryFn: () => listAllDiscontinued(duesFilter === "all" ? undefined : duesFilter === "cleared"),
+  })
+
+  // Load academic years and default to the current year; load classes for the
+  // selected year whenever it changes.
+  useEffect(() => {
+    void listYears().then((years) => {
+      setReactivateYears(years)
+      if (reactivateAcademicYearId === null) {
+        const current = years.find((y) => y.isCurrent ?? y.current)
+        if (current) setReactivateAcademicYearId(current.id)
+      }
+    })
+  }, [])
+
+  useEffect(() => {
+    setReactivateClassId(null)
+    setReactivateRollNumber("")
+    if (!reactivateAcademicYearId) {
+      setReactivateClasses([])
+      return
+    }
+    void listClasses(reactivateAcademicYearId).then(setReactivateClasses)
+  }, [reactivateAcademicYearId])
+
+  const reactivateMutation = useMutation({
+    mutationFn: () => {
+      if (!reactivatePanel) throw new Error("No enrollment selected")
+      return reactivateEnrollment(reactivatePanel.enrollmentId, {
+        reason: reactivateReason.trim(),
+        classId: reactivateClassId,
+        academicYearId: reactivateAcademicYearId,
+        rollNumber: Number(reactivateRollNumber),
+      })
+    },
+    onSuccess: () => {
+            setReactivatePanel(null)
+            setReactivateReason("")
+            setReactivateClassId(null)
+            setReactivateRollNumber("")
+            setReactivateErrors({})
+            setReactivateFormError(null)
+      void queryClient.invalidateQueries({ queryKey: ["discontinued"] })
+    },
+    onError: (error) => {
+      setReactivateFormError(error instanceof Error ? error.message : "Failed to reactivate student.")
+    },
+  })
+
+  const data = query.data ?? []
+  const clearedCount = data.filter((d) => (d.duesStatus ?? "").toUpperCase() === "CLEARED").length
+  const pendingCount = data.filter((d) => (d.duesStatus ?? "").toUpperCase() !== "CLEARED").length
+
+  return (
+    <div>
+      <PageHeader
+        title="Discontinued Students"
+        description="Students who have graduated or exited. Filter by dues status."
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              variant={duesFilter === "all" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setDuesFilter("all")}
+            >
+              All ({data.length})
+            </Button>
+            <Button
+              variant={duesFilter === "cleared" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setDuesFilter("cleared")}
+            >
+              Dues Cleared ({clearedCount})
+            </Button>
+            <Button
+              variant={duesFilter === "pending" ? "default" : "outline"}
+              size="sm"
+              onClick={() => setDuesFilter("pending")}
+            >
+              Dues Pending ({pendingCount})
+            </Button>
+          </div>
+        }
+      />
+
+      {query.isLoading ? (
+        <LoadingState label="Loading discontinued students..." />
+      ) : query.error instanceof Error ? (
+        <Alert tone="error">{query.error.message}</Alert>
+      ) : data.length === 0 ? (
+        <EmptyState title="No discontinued students">
+          {duesFilter === "all"
+            ? "No students have been discontinued yet."
+            : duesFilter === "cleared"
+            ? "No students with cleared dues."
+            : "No students with pending dues."}
+        </EmptyState>
+      ) : (
+        <>
+          {reactivateFormError ? (
+            <div className="mb-3">
+              <Alert tone="error">{reactivateFormError}</Alert>
+            </div>
+          ) : null}
+          <Table>
+            <THead>
+              <Th>Student</Th>
+              <Th className="w-40">Admission no.</Th>
+              <Th className="w-40">Class</Th>
+              <Th className="w-40">Year</Th>
+              <Th className="w-48">Discontinued on</Th>
+              <Th className="w-40">Dues</Th>
+              <Th className="w-40">
+                <span className="sr-only">Reactivate student</span>
+              </Th>
+              <Th className="w-32">
+                <span className="sr-only">Open record</span>
+              </Th>
+            </THead>
+            <TBody>
+              {data.map((d) => (
+                <tr key={d.enrollmentId} className="group hover:bg-slate-50/80">
+                  <Td>
+                    <Link
+                      to={`/students/discontinued/${d.studentId}?enrollmentId=${d.enrollmentId}`}
+                      className="font-medium text-slate-900 group-hover:text-teal-800 group-hover:underline"
+                    >
+                      {d.studentName}
+                    </Link>
+                  </Td>
+                  <Td className="tnum whitespace-nowrap text-slate-600">
+                    {d.admissionNumber}
+                  </Td>
+                  <Td className="whitespace-nowrap text-slate-600">
+                    {shortClass(d.grade, d.section)}
+                  </Td>
+                  <Td className="whitespace-nowrap text-slate-600">
+                    {d.academicYear}
+                  </Td>
+                  <Td className="tnum text-[12px] text-slate-500">
+                    {formatDate(d.discontinuationDate)}
+                  </Td>
+                  <Td>{duesBadge(d.duesStatus)}</Td>
+                  <Td className="px-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setReactivatePanel({ enrollmentId: d.enrollmentId, studentName: d.studentName, reason: d.reason })
+                        setReactivateReason("")
+                        setReactivateClassId(null)
+                        setReactivateRollNumber("")
+                        setReactivateErrors({})
+                        setReactivateFormError(null)
+                      }}
+                      disabled={reactivateMutation.isPending}
+                    >
+                      {reactivateMutation.isPending && reactivatePanel?.enrollmentId === d.enrollmentId
+                        ? "Reactivating..."
+                        : "Reactivate"}
+                    </Button>
+                  </Td>
+                  <Td className="px-2">
+                    <Link to={`/students/discontinued/${d.studentId}?enrollmentId=${d.enrollmentId}`} aria-label={`Open ${d.studentName}`}>
+                      <ChevronRight
+                        aria-hidden
+                        className="h-4 w-4 text-slate-300 group-hover:text-slate-500"
+                      />
+                    </Link>
+                  </Td>
+                </tr>
+              ))}
+            </TBody>
+          </Table>
+        </>
+      )}
+
+      <SidePanel
+        open={reactivatePanel != null}
+        title="Reactivate student"
+        subtitle={`Restore ${reactivatePanel?.studentName ?? ""} to active enrollment status.`}
+        onClose={() => {
+          setReactivatePanel(null)
+          setReactivateReason("")
+          setReactivateErrors({})
+          setReactivateFormError(null)
+        }}
+        footer={
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setReactivatePanel(null)
+                setReactivateReason("")
+                setReactivateErrors({})
+                setReactivateFormError(null)
+              }}
+              disabled={reactivateMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              onClick={() => {
+                if (!reactivateReason.trim()) {
+                  setReactivateErrors({ reason: "Reason is required" })
+                  setReactivateFormError(null)
+                  return
+                }
+                setReactivateErrors({})
+                setReactivateFormError(null)
+                reactivateMutation.mutate()
+              }}
+              disabled={reactivateMutation.isPending}
+            >
+              {reactivateMutation.isPending ? "Reactivating..." : "Reactivate"}
+            </Button>
+          </div>
+        }
+      >
+        {reactivateFormError ? (
+          <div className="mb-3">
+            <Alert tone="error">{reactivateFormError}</Alert>
+          </div>
+        ) : null}
+
+        {reactivatePanel?.reason.startsWith("Passed out student in academic ") ? (
+          <div className="mb-3 rounded-lg bg-rose-50 border border-rose-200 p-3">
+            <p className="text-[12px] text-rose-800">
+              <strong>Warning:</strong> This student is a pass-out. Reactivating is not advised — it will restore them as an active student in the current session. Proceed only if this is intentional.
+            </p>
+          </div>
+        ) : null}
+
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const nextErrors: {
+              reason?: string
+              academicYearId?: string
+              classId?: string
+              rollNumber?: string
+            } = {}
+            if (!reactivateReason.trim()) {
+              nextErrors.reason = "Reason is required"
+            }
+            if (!reactivateAcademicYearId) {
+              nextErrors.academicYearId = "Academic year is required"
+            }
+            if (!reactivateClassId) {
+              nextErrors.classId = "Class is required"
+            }
+            const roll = Number(reactivateRollNumber)
+            if (!reactivateRollNumber.trim() || !Number.isFinite(roll) || roll <= 0) {
+              nextErrors.rollNumber = "Enter a valid roll number"
+            }
+            if (Object.keys(nextErrors).length > 0) {
+              setReactivateErrors(nextErrors)
+              setReactivateFormError(null)
+              return
+            }
+            setReactivateErrors({})
+            setReactivateFormError(null)
+            reactivateMutation.mutate()
+          }}
+        >
+          <div className="space-y-2">
+            <label className="block text-[13px] font-medium text-slate-700">
+              Reason for reactivation
+              <span className="ml-0.5 text-rose-500">*</span>
+            </label>
+            <textarea
+              id="reactivate-reason"
+              value={reactivateReason}
+              onChange={(event) => setReactivateReason(event.target.value)}
+              className={cn(
+                "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm ring-offset-white file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-slate-500",
+                "focus-visible:ring-2 focus-visible:ring-teal-950 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+                reactivateErrors.reason ? "border-rose-500" : "border-slate-300",
+              )}
+              required
+              rows={3}
+              placeholder="e.g. Student rejoining after gap year, data entry correction, etc."
+            />
+            {reactivateErrors.reason ? (
+              <p className="mt-1 text-[12px] text-rose-600">{reactivateErrors.reason}</p>
+            ) : null}
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-[13px] font-medium text-slate-700">
+              Academic year
+              <span className="ml-0.5 text-rose-500">*</span>
+            </label>
+            <select
+              id="reactivate-academic-year"
+              value={reactivateAcademicYearId ?? ""}
+              onChange={(event) => {
+                const v = event.target.value
+                setReactivateAcademicYearId(v ? Number(v) : null)
+              }}
+              required
+              className={cn(
+                "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm",
+                "focus-visible:ring-2 focus-visible:ring-teal-950 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+                reactivateErrors.academicYearId ? "border-rose-500" : "border-slate-300",
+              )}
+            >
+              <option value="">Select academic year</option>
+              {reactivateYears.map((year) => (
+                <option key={year.id} value={year.id}>
+                  {year.name}
+                  {(year.isCurrent ?? year.current) ? " (current)" : ""}
+                </option>
+              ))}
+            </select>
+            {reactivateErrors.academicYearId ? (
+              <p className="mt-1 text-[12px] text-rose-600">{reactivateErrors.academicYearId}</p>
+            ) : null}
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-[13px] font-medium text-slate-700">
+              Class
+              <span className="ml-0.5 text-rose-500">*</span>
+            </label>
+            <select
+              id="reactivate-class"
+              value={reactivateClassId ?? ""}
+              onChange={(event) => {
+                const v = event.target.value
+                setReactivateClassId(v ? Number(v) : null)
+              }}
+              required
+              disabled={!reactivateAcademicYearId}
+              className={cn(
+                "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm",
+                "focus-visible:ring-2 focus-visible:ring-teal-950 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+                reactivateErrors.classId ? "border-rose-500" : "border-slate-300",
+              )}
+            >
+              <option value="">Select class</option>
+              {reactivateClasses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.grade}{c.section ? c.section : ""}
+                </option>
+              ))}
+            </select>
+            {reactivateErrors.classId ? (
+              <p className="mt-1 text-[12px] text-rose-600">{reactivateErrors.classId}</p>
+            ) : null}
+          </div>
+
+          <div className="space-y-2">
+            <label className="block text-[13px] font-medium text-slate-700">
+              Roll number
+              <span className="ml-0.5 text-rose-500">*</span>
+            </label>
+            <input
+              id="reactivate-roll-number"
+              type="number"
+              value={reactivateRollNumber}
+              onChange={(event) => setReactivateRollNumber(event.target.value)}
+              required
+              min="1"
+              className={cn(
+                "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm",
+                "focus-visible:ring-2 focus-visible:ring-teal-950 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+                reactivateErrors.rollNumber ? "border-rose-500" : "border-slate-300",
+              )}
+            />
+            {reactivateErrors.rollNumber ? (
+              <p className="mt-1 text-[12px] text-rose-600">{reactivateErrors.rollNumber}</p>
+            ) : null}
+          </div>
+
+          <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mt-2">
+            <p className="text-[12px] text-blue-800">
+              <strong>Note:</strong> Reactivating will restore the enrollment to ACTIVE status.
+              The student will once again appear in class rosters and student lists.
+            </p>
+          </div>
+        </form>
+      </SidePanel>
+    </div>
+  )
+}

@@ -7,3 +7,4 @@ public record ApiError(int status, String message, Map<String, String> fields) {
         return new ApiError(status, message, Map.of());
     }
 }
+
