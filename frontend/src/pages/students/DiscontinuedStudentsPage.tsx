@@ -81,8 +81,8 @@ export function DiscontinuedStudentsPage() {
       if (!reactivatePanel) throw new Error("No enrollment selected")
       return reactivateEnrollment(reactivatePanel.enrollmentId, {
         reason: reactivateReason.trim(),
-        classId: reactivateClassId,
-        academicYearId: reactivateAcademicYearId,
+        classId: reactivateClassId ?? undefined,
+        academicYearId: reactivateAcademicYearId ?? undefined,
         rollNumber: Number(reactivateRollNumber),
       })
     },
