@@ -1,5 +1,6 @@
 package com.school.api.security.audit;
 
+import com.school.api.security.permission.PermissionRepository;
 import com.school.api.security.role.RoleRepository;
 import com.school.api.security.role.RoleResponse;
 import com.school.api.security.role.RoleService;
@@ -27,6 +28,9 @@ class AuditDeleteLoggingTest {
     private AuditService auditService;
 
     @Mock
+    private PermissionRepository permissionRepository;
+
+    @Mock
     private UserRepository userRepository;
 
     @Mock
@@ -34,7 +38,7 @@ class AuditDeleteLoggingTest {
 
     @Test
     void roleDelete_logsDeleteAuditEntry() {
-        RoleService service = new RoleService(roleRepository, auditService);
+        RoleService service = new RoleService(roleRepository, permissionRepository, auditService);
         when(roleRepository.findById(7L)).thenReturn(Optional.of(new RoleResponse(7L, "MANAGER")));
         when(roleRepository.hasAssignedUsers(7L)).thenReturn(false);
 

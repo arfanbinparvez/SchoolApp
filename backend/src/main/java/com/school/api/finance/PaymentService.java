@@ -8,6 +8,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
@@ -54,10 +56,15 @@ public class PaymentService {
             );
         }
 
+        BigDecimal enrollmentConcession = enrollment.concessionAmount() == null
+                ? BigDecimal.ZERO
+                : enrollment.concessionAmount();
+        BigDecimal concessionToApply = concessionToApply(enrollment, enrollmentConcession, request.paidOn());
+
         BigDecimal totalOutstanding = balances.stream()
                 .map(FinanceResponse.FeeKindBalance::balance)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .subtract(enrollment.concessionAmount())
+                .subtract(concessionToApply)
                 .subtract(request.concessionAmount() == null ? BigDecimal.ZERO : request.concessionAmount())
                 .max(BigDecimal.ZERO);
         BigDecimal payableForKind = feeBalance.balance().min(totalOutstanding);
@@ -220,5 +227,30 @@ public class PaymentService {
 
         result.append("\"");
         return result.toString();
+    }
+
+    private BigDecimal concessionToApply(
+            FinanceResponse.EnrollmentInfo enrollment,
+            BigDecimal enrollmentConcession,
+            LocalDate date) {
+
+        if (enrollmentConcession == null || enrollmentConcession.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+
+        String frequency = enrollment.concessionFrequency();
+        if ("monthly".equalsIgnoreCase(frequency)) {
+            LocalDate yearStart = enrollment.academicYearStartDate();
+            long months = yearStart != null
+                    ? ChronoUnit.MONTHS.between(yearStart.withDayOfMonth(1), date.withDayOfMonth(1)) + 1
+                    : 1;
+            if (months < 1) {
+                months = 1;
+            }
+            return enrollmentConcession.multiply(BigDecimal.valueOf(months));
+        }
+
+        // one_time, annually, yearly, or null -> apply once
+        return enrollmentConcession;
     }
 }

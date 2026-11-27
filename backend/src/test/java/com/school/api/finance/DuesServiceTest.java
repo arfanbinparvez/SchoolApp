@@ -40,7 +40,7 @@ class DuesServiceTest {
         ));
         when(repository.findFeeKindBalances(202L, asOf)).thenReturn(List.of());
 
-        DuesService service = new DuesService(repository);
+        DuesService service = new DuesService(repository, null);
         FinanceResponse.DuesSummary previousDues = service.calculateDues(101L, asOf);
         FinanceResponse.DuesSummary newDues = service.calculateDues(202L, asOf);
 
@@ -58,10 +58,12 @@ class DuesServiceTest {
                 "ADM-55",
                 yearId,
                 "Academic Year " + yearId,
+                LocalDate.of(2026, 4, 1),
                 classId,
                 grade,
                 "A",
                 BigDecimal.ZERO,
+                null,
                 "ACTIVE"
         );
     }

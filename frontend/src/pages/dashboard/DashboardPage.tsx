@@ -19,7 +19,7 @@ export function DashboardPage() {
   const [preferredClassId, setPreferredClassId] = useState("")
 
   const hour = new Date().getHours()
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+  const greeting = hour < 12 ? "Good morning!" : hour < 18 ? "Good afternoon!" : "Good evening!"
   const [now, setNow] = useState(new Date())
 
   useEffect(() => {
@@ -31,7 +31,12 @@ export function DashboardPage() {
   const sessionStatus = hour >= 7 && hour < 17 ? "Session active" : "After hours"
 
   const dashboardQuery = useQuery({ queryKey: ["dashboard"], queryFn: getDashboardSummary })
-  const financeQuery = useQuery({ queryKey: ["finance-dashboard"], queryFn: getFinanceDashboardSummary })
+  const financeQuery = useQuery({
+    queryKey: ["finance-dashboard"],
+    queryFn: () => getFinanceDashboardSummary(),
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
+  })
   const yearsQuery = useQuery({ queryKey: ["years"], queryFn: listYears })
   const currentYear = (yearsQuery.data ?? []).find((year) => asBool(year.isCurrent, year.current))
   const currentYearId = currentYear ? String(currentYear.id) : ""
@@ -205,8 +210,7 @@ export function DashboardPage() {
                 </div>
 
                 <Button
-                  variant="outline"
-                  className="mt-3 w-full"
+                  className="mt-3 w-full bg-teal-100 text-teal-800 shadow-xs hover:bg-teal-200 hover:text-teal-900"
                   disabled={!selectedClassId}
                   onClick={() => navigate(`/classes/${selectedClassId}${currentYearId ? `?yearId=${currentYearId}` : ""}`)}
                 >
@@ -306,6 +310,21 @@ export function DashboardPage() {
                       ) : "—"}
                     </dd>
                   </div>
+                  {finance?.previousBalanceOutstanding && finance.previousBalanceOutstanding > 0 ? (
+                    <div>
+                      <dt className="text-[12px] text-slate-500">Previous balance</dt>
+                      <dd className="tnum mt-0.5 text-[17px] font-semibold leading-6 text-slate-900">
+                        <button
+                          type="button"
+                          onClick={() => navigate("/finance/dashboard-breakdown?metric=previous_balance&label=Previous%20balance")}
+                          className="text-teal-800 underline-offset-4 hover:underline cursor-pointer"
+                        >
+                          {formatMoney(finance.previousBalanceOutstanding)}
+                        </button>
+                      </dd>
+                      <dd className="text-[10px] text-slate-500">Carried from manual records</dd>
+                    </div>
+                  ) : null}
                       <div>
                         <dt className="text-[12px] text-slate-500">Settled rate</dt>
                         <dd className="tnum mt-0.5 text-[17px] font-semibold leading-6 text-slate-900">

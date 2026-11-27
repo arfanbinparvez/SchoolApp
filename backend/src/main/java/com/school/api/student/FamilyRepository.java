@@ -38,22 +38,33 @@ public class FamilyRepository {
     }
 
     public List<Family> findCandidates(FamilyInput f) {
-    String sql = SELECT + """
-             where (%s = :father or %s = :mother)
-               and (contact_number = :contact or %s = :address)
-             order by id
-             """.formatted(
-            NORM.formatted("father_name"),
-            NORM.formatted("mother_name"),
-            NORM.formatted("address"));
+        StringBuilder sql = new StringBuilder(SELECT + " where (%s = :father or %s = :mother)".formatted(
+                NORM.formatted("father_name"),
+                NORM.formatted("mother_name")
+        ));
 
-    return jdbc.sql(sql)
-            .param("father", norm(f.fatherName()))
-            .param("mother", norm(f.motherName()))
-            .param("contact", f.contactNumber())
-            .param("address", norm(f.address()))
-            .query(Family.class)
-            .list();
+        Map<String, Object> params = new HashMap<>();
+        params.put("father", norm(f.fatherName()));
+        params.put("mother", norm(f.motherName()));
+
+        String contact = f.contactNumber();
+        String address = norm(f.address());
+
+        if (contact != null && !contact.isBlank()) {
+            sql.append(" and contact_number = :contact");
+            params.put("contact", contact);
+        }
+        if (address != null && !address.isBlank()) {
+            sql.append(" and %s = :address".formatted(NORM.formatted("address")));
+            params.put("address", address);
+        }
+
+        sql.append(" order by id");
+
+        return jdbc.sql(sql.toString())
+                .params(params)
+                .query(Family.class)
+                .list();
     }
 
     public long insert(FamilyInput f) {

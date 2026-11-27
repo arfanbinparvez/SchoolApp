@@ -26,9 +26,9 @@ public class ClassController {
         this.auditService = auditService;
     }
 
-    // Get all classes
+    // Get all classes, optionally filtered by academic year
     @GetMapping
-    public List<SchoolClass> list(@RequestParam @Positive Integer yearId) {
+    public List<SchoolClass> list(@RequestParam(required = false) Integer yearId) {
         return repo.findAll(yearId);
     }
 

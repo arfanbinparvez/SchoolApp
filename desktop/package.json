@@ -1,10 +1,10 @@
 {
-  "name": "electron",
+  "name": "school-app",
   "version": "1.0.0",
-  "description": "",
+  "description": "School management desktop app",
   "main": "main.js",
   "scripts": {
-  "start": "electron ."
+    "start": "electron ."
   },
   "keywords": [],
   "author": "",

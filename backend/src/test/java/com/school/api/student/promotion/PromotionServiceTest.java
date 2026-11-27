@@ -1,7 +1,6 @@
 package com.school.api.student.promotion;
 
-import com.school.api.finance.FinanceRepository;
-import com.school.api.finance.FinanceResponse;
+import com.school.api.academic.year.AcademicYearRepository;
 import com.school.api.security.audit.AuditService;
 import com.school.api.student.discontinuation.DiscontinuationRequest;
 import com.school.api.student.discontinuation.DiscontinuationService;
@@ -138,13 +137,12 @@ class PromotionServiceTest {
         PromotionRepository repo = mock(PromotionRepository.class);
         DiscontinuationService discontinuation = mock(DiscontinuationService.class);
         StudentRouteRepository studentRouteRepository = mock(StudentRouteRepository.class);
-        FinanceRepository financeRepository = mock(FinanceRepository.class);
         PromotionService service = new PromotionService(
                 repo,
                 discontinuation,
                 mock(AuditService.class),
                 studentRouteRepository,
-                financeRepository
+                mock(AcademicYearRepository.class)
         );
 
         when(repo.findAcademicYear(26)).thenReturn(Optional.of(SOURCE_YEAR));
@@ -164,55 +162,6 @@ class PromotionServiceTest {
 
         assertTrue(response.readyToConfirm());
         verify(studentRouteRepository).insert(900L, 22L, LocalDate.parse("2027-04-01"), "Promoted from previous enrollment 101");
-    }
-
-    @Test
-    void confirmCarriesForwardOutstandingDuesToNewEnrollment() {
-        PromotionRepository repo = mock(PromotionRepository.class);
-        DiscontinuationService discontinuation = mock(DiscontinuationService.class);
-        StudentRouteRepository studentRouteRepository = mock(StudentRouteRepository.class);
-        FinanceRepository financeRepository = mock(FinanceRepository.class);
-        PromotionService service = new PromotionService(
-                repo,
-                discontinuation,
-                mock(AuditService.class),
-                studentRouteRepository,
-                financeRepository
-        );
-
-        when(repo.findAcademicYear(26)).thenReturn(Optional.of(SOURCE_YEAR));
-        when(repo.findAcademicYear(27)).thenReturn(Optional.of(DESTINATION_YEAR));
-        when(repo.findActiveStudents(26)).thenReturn(List.of(student(101, 1001, 1, "Nursery", null)));
-        when(repo.enrollmentExists(1001, 27)).thenReturn(false);
-        when(repo.findClassByGradeAndSection("LKG", null, 27)).thenReturn(Optional.empty());
-        when(repo.insertClass(27, "LKG", null)).thenReturn(11);
-        when(repo.activeClassExists(11, 27)).thenReturn(true);
-        when(repo.nextRollNumber(11, 27)).thenReturn(1);
-        when(repo.insertEnrollment(any(), eq(11), eq(27), eq(1))).thenReturn(900);
-        when(studentRouteRepository.findCurrentByEnrollment(101L)).thenReturn(Optional.empty());
-        when(financeRepository.findFeeKindBalances(101L, LocalDate.now())).thenReturn(List.of(
-                new FinanceResponse.FeeKindBalance(1L, "Tuition Fee", new BigDecimal("5000.00"), new BigDecimal("2000.00"), BigDecimal.ZERO, new BigDecimal("3000.00")),
-                new FinanceResponse.FeeKindBalance(2L, "Transport Fee", new BigDecimal("1000.00"), new BigDecimal("1000.00"), BigDecimal.ZERO, BigDecimal.ZERO)
-        ));
-        when(financeRepository.insertCharge(
-                900L, 1L, null, null,
-                "PROMOTION_CARRY_FORWARD:101:1",
-                new BigDecimal("3000.00"),
-                LocalDate.parse("2027-04-01"),
-                "Carry-forward due from previous enrollment 101"
-        )).thenReturn(Optional.of(500L));
-
-        PromotionResponse response = service.confirm(new PromotionRequest(
-                26, 27, List.of(), List.of(), List.of(), null, null, null, null));
-
-        assertTrue(response.readyToConfirm());
-        verify(financeRepository).insertCharge(
-                900L, 1L, null, null,
-                "PROMOTION_CARRY_FORWARD:101:1",
-                new BigDecimal("3000.00"),
-                LocalDate.parse("2027-04-01"),
-                "Carry-forward due from previous enrollment 101"
-        );
     }
 
     @Test
@@ -243,7 +192,7 @@ class PromotionServiceTest {
                 discontinuation,
                 mock(AuditService.class),
                 mock(StudentRouteRepository.class),
-                mock(FinanceRepository.class)
+                mock(AcademicYearRepository.class)
         );
     }
 
@@ -251,7 +200,7 @@ class PromotionServiceTest {
             int enrollmentId, int studentId, int classId, String grade, String section) {
         return new PromotionRepository.SourceStudent(
                 enrollmentId, studentId, "Student " + studentId, "ADM" + studentId,
-                classId, grade, section, 1, BigDecimal.ZERO, null);
+                classId, grade, section, 1, BigDecimal.ZERO, null, null);
     }
 
     private static PromotionRequest.ClassMapping mapping(int sourceClassId, int destinationClassId) {

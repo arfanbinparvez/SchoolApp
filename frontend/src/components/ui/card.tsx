@@ -3,7 +3,7 @@ import type { HTMLAttributes, ReactNode } from "react"
 
 /** A bordered surface. Panels that own a header/footer pass p-0 and pad their own regions. */
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-xl border border-slate-200 bg-white p-5", className)} {...props} />
+  return <div className={cn("rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.06),0_8px_24px_-12px_rgba(13,148,136,0.15)]", className)} {...props} />
 }
 
 export function CardHeader({

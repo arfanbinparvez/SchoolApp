@@ -2,7 +2,6 @@ package com.school.api.workflow;
 
 import com.school.api.academic.schoolclass.ClassImportExportService;
 import com.school.api.academic.year.AcademicYearController;
-import com.school.api.academic.year.AcademicYearRolloverService;
 import com.school.api.reporting.ReportSummary;
 import com.school.api.student.admission.AdmissionController;
 import com.school.api.student.discontinuation.DiscontinuationController;
@@ -65,11 +64,9 @@ class BackendProductionHardeningTest {
     }
 
     @Test
-    void rolloverAndImportServicesMustAuditWriteOperations() throws NoSuchFieldException {
-        Field rolloverAudit = AcademicYearRolloverService.class.getDeclaredField("auditService");
+    void importServiceMustAuditWriteOperations() throws NoSuchFieldException {
         Field classImportAudit = ClassImportExportService.class.getDeclaredField("auditService");
 
-        assertNotNull(rolloverAudit);
         assertNotNull(classImportAudit);
     }
 

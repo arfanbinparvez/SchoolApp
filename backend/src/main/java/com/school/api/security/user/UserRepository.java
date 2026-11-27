@@ -138,6 +138,17 @@ public class UserRepository {
                 .update();
     }
 
+    public int updatePassword(long id, String passwordHash) {
+        return jdbc.sql("""
+                UPDATE app_user
+                SET password_hash = :passwordHash
+                WHERE id = :id
+                """)
+                .param("passwordHash", passwordHash)
+                .param("id", id)
+                .update();
+    }
+
     public int deleteUser(long id) {
         return jdbc.sql("""
                 DELETE FROM app_user

@@ -148,12 +148,20 @@ public class DiscontinuationService {
                                 "Discontinuation record not found"));
     }
 
-    // List all discontinued enrollments with optional dues filter
+    // List discontinued enrollments with optional search, class, year, dues-status filters and pagination.
+    // duesStatus filters on the actual outstanding-balance status (CLEARED / PENDING), not the exit checkbox.
     @Transactional(readOnly = true)
     public List<DiscontinuationRepository.DiscontinuationListItem> listAllDiscontinued(
-            Boolean duesCleared) {
+            String q,
+            Long classId,
+            Long yearId,
+            String duesStatus,
+            int limit,
+            int offset) {
 
-        return repo.listAllDiscontinued(duesCleared);
+        int safeLimit = Math.max(1, Math.min(limit, 200));
+        int safeOffset = Math.max(0, offset);
+        return repo.listAllDiscontinued(q, classId, yearId, duesStatus, safeLimit, safeOffset);
     }
 
     // Reactivate a discontinued enrollment with explicit class placement

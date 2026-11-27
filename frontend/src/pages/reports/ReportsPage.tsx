@@ -9,7 +9,7 @@ import { formatMoney, percent } from "@/lib/format"
 
 export function ReportsPage() {
   const reportQuery = useQuery({ queryKey: ["admin-report"], queryFn: getAdminReport })
-  const financeQuery = useQuery({ queryKey: ["finance-report"], queryFn: getFinanceDashboardSummary })
+  const financeQuery = useQuery({ queryKey: ["finance-report"], queryFn: () => getFinanceDashboardSummary() })
   const report = reportQuery.data
   const finance = financeQuery.data
 
@@ -80,7 +80,7 @@ export function ReportsPage() {
                       >
                         <p className="mt-1">
                           ₹{finance.outstandingDues.toLocaleString("en-IN")} is still outstanding across
-                          enrollments. Record payments to clear dues.
+                          enrollments.
                         </p>
                       </Alert>
                     </div>

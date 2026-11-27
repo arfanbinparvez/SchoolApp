@@ -16,15 +16,12 @@ import java.util.List;
 public class AcademicYearController {
 
     private final AcademicYearRepository repo;
-    private final AcademicYearRolloverService rolloverService;
     private final AuditService auditService;
 
     public AcademicYearController(
             AcademicYearRepository repo,
-            AcademicYearRolloverService rolloverService,
             AuditService auditService) {
         this.repo = repo;
-        this.rolloverService = rolloverService;
         this.auditService = auditService;
     }
 
@@ -126,23 +123,6 @@ public class AcademicYearController {
                                 "Academic year not found"));
     }
 
-    @GetMapping("/{id}/rollover-preview")
-    @PreAuthorize("hasAuthority('PERM_ACADEMIC_YEAR_MANAGE')")
-    public AcademicYearRolloverResult rolloverPreview(
-            @PathVariable long id,
-            @RequestParam long targetYearId) {
-
-        return rolloverService.preview(id, targetYearId);
-    }
-
-    @PostMapping("/{id}/rollover")
-    @PreAuthorize("hasAuthority('PERM_ACADEMIC_YEAR_MANAGE')")
-    public AcademicYearRolloverResult rollover(
-            @PathVariable long id,
-            @RequestBody AcademicYearRolloverRequest request) {
-
-        return rolloverService.rollover(id, request.targetYearId());
-    }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('PERM_ACADEMIC_YEAR_MANAGE')")
@@ -175,6 +155,14 @@ public class AcademicYearController {
         if (!request.endDate().isAfter(request.startDate())) {
             throw new BadRequestException(
                     "End date must be after start date");
+        }
+        if (request.startDate().getDayOfMonth() != 1) {
+            throw new BadRequestException(
+                    "Academic year start date must be the first day of a calendar month");
+        }
+        if (request.endDate().plusDays(1).getDayOfMonth() != 1) {
+            throw new BadRequestException(
+                    "Academic year end date must be the last day of a calendar month");
         }
         if (repo.nameExists(request.name(), excludingId)) {
             throw new BadRequestException("An academic year with this name already exists");

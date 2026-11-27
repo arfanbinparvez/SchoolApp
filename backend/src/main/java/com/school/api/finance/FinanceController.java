@@ -112,9 +112,10 @@ public class FinanceController {
     @GetMapping("/dashboard-breakdown")
     @PreAuthorize("hasAuthority('PERM_DASHBOARD_VIEW')")
     public FinanceResponse.DashboardBreakdown findDashboardBreakdown(
-            @RequestParam String metric) {
+            @RequestParam String metric,
+            @RequestParam(required = false) Integer academicYearId) {
 
-        return service.findDashboardBreakdown(metric);
+        return service.findDashboardBreakdown(metric, academicYearId);
     }
 
     // =========================================================

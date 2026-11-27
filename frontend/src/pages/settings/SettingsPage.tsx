@@ -1,29 +1,64 @@
 import { useEffect, useState } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { Link } from "react-router-dom"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { PageHeader } from "@/components/layout/AppShell"
-import { Alert, EmptyState, LoadingState } from "@/components/ui/alert"
+import { Alert, LoadingState } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { DateInput, Field, Input } from "@/components/ui/input"
-import { Table, TBody, Td, Th, THead } from "@/components/ui/table"
-import { CheckCircle2, School, User, GraduationCap, Database, Shield, Clock, Edit3, Save } from "lucide-react"
-import { createBackup, createYear, listAudit, listRoles, listYears, makeYearCurrent } from "@/lib/api"
+import { Field, Input } from "@/components/ui/input"
+import { School, Database, Shield, Clock, Save, FolderOpen, Folder, ArrowUp, Edit3, FileText, RotateCcw, Info } from "lucide-react"
+import {
+  browseDirectories,
+  createBackup,
+  getSchoolProfile,
+  listRoles,
+  pickBackupDirectoryNative,
+  pickBackupFileNative,
+  restoreBackup,
+  saveSchoolProfile,
+  type SchoolProfilePayload,
+} from "@/lib/api"
 import { useAuth } from "@/lib/auth"
-import { asBool, formatDate, formatDateTime, formatRoleLabel } from "@/lib/format"
 
-const PROFILE_KEY = "schoolapp.profile"
-
-type SchoolProfile = {
+type ProfileForm = {
   schoolName: string
-  location: string
-  contact: string
+  schoolCode: string
+  address: string
+  phone: string
+  email: string
+  backupDirectory: string
+  autoBackupTime: string
 }
 
-const defaultProfile: SchoolProfile = {
-  schoolName: "SchoolApp Academy",
-  location: "",
-  contact: "",
+const emptyProfile: ProfileForm = {
+  schoolName: "",
+  schoolCode: "",
+  address: "",
+  phone: "",
+  email: "",
+  backupDirectory: "",
+  autoBackupTime: "02:30",
+}
+
+function toForm(profile: {
+  schoolName?: string | null
+  schoolCode?: string | null
+  address?: string | null
+  phone?: string | null
+  email?: string | null
+  backupDirectory?: string | null
+  autoBackupTime?: string | null
+}): ProfileForm {
+  return {
+    schoolName: profile.schoolName ?? "",
+    schoolCode: profile.schoolCode ?? "",
+    address: profile.address ?? "",
+    phone: profile.phone ?? "",
+    email: profile.email ?? "",
+    backupDirectory: profile.backupDirectory ?? "",
+    autoBackupTime: profile.autoBackupTime ?? "02:30",
+  }
 }
 
 function SectionIcon({ icon: Icon, accent }: { icon: React.ComponentType<{ className?: string }>; accent: string }) {
@@ -39,12 +74,14 @@ function CardSection({
   icon: Icon,
   accent,
   description,
+  actions,
   children,
 }: {
   title: string
   icon: React.ComponentType<{ className?: string }>
   accent: string
   description?: string
+  actions?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
@@ -53,10 +90,11 @@ function CardSection({
       <div className="relative z-10 border-l-2 border-l-slate-200">
         <header className="flex items-center gap-3 pt-5 pb-2 px-5">
           <SectionIcon icon={Icon} accent={accent} />
-          <div>
+          <div className="min-w-0 flex-1">
             <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
             {description && <p className="text-[12px] text-slate-500">{description}</p>}
           </div>
+          {actions ? <div className="shrink-0">{actions}</div> : null}
         </header>
         <div className="px-5 pb-5">{children}</div>
       </div>
@@ -66,216 +104,356 @@ function CardSection({
 
 export function SettingsPage() {
   const { user } = useAuth()
-  const [profile, setProfile] = useState<SchoolProfile>(defaultProfile)
-  const [profileSaved, setProfileSaved] = useState(false)
-  const [savedAt, setSavedAt] = useState<Date | null>(null)
+  const queryClient = useQueryClient()
+  const canManageSettings = (user?.permissions ?? []).includes("SETTINGS_MANAGE")
+  const canManageBackup = (user?.permissions ?? []).includes("BACKUP_MANAGE")
+
+  const [profile, setProfile] = useState<ProfileForm>(emptyProfile)
   const [editingProfile, setEditingProfile] = useState(false)
-  const [yearName, setYearName] = useState("")
-  const [startDate, setStartDate] = useState("")
-  const [endDate, setEndDate] = useState("")
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false)
+  const [pickerMode, setPickerMode] = useState<"directory" | "file">("directory")
+  const [browsePath, setBrowsePath] = useState("")
+  const [restoreFile, setRestoreFile] = useState("")
+  const [backupPassphrase, setBackupPassphrase] = useState("")
+  const [restorePassphrase, setRestorePassphrase] = useState("")
+
+  const profileQuery = useQuery({ queryKey: ["school-profile"], queryFn: getSchoolProfile })
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(PROFILE_KEY)
-      if (stored) {
-        const parsed = JSON.parse(stored)
-        const savedTimestamp = localStorage.getItem(`${PROFILE_KEY}.savedAt`)
-        setProfile({ ...defaultProfile, ...parsed })
-        if (parsed.schoolName || parsed.location || parsed.contact) {
-          setProfileSaved(true)
-          setSavedAt(savedTimestamp ? new Date(savedTimestamp) : null)
-        }
-      }
-    } catch {
-      setProfile(defaultProfile)
+    if (profileQuery.data) {
+      setProfile(toForm(profileQuery.data))
     }
-  }, [])
+  }, [profileQuery.data])
 
-  const yearsQuery = useQuery({ queryKey: ["years"], queryFn: listYears })
   const rolesQuery = useQuery({ queryKey: ["roles"], queryFn: listRoles })
-  const auditQuery = useQuery({ queryKey: ["audit"], queryFn: () => listAudit({ limit: 20 }) })
+  const canManageRoles = (user?.roleName ?? "") === "Admin"
+  const browseQuery = useQuery({
+    queryKey: ["browse-directories", browsePath, pickerMode],
+    queryFn: () => browseDirectories(browsePath || undefined, pickerMode === "file"),
+    enabled: folderPickerOpen && canManageSettings,
+  })
 
-  const yearMutation = useMutation({
-    mutationFn: () => createYear({ name: yearName, startDate, endDate }),
+  const backupMutation = useMutation({
+    mutationFn: () => createBackup(backupPassphrase.trim() || undefined),
+    onSuccess: () => setBackupPassphrase(""),
+  })
+  const restoreMutation = useMutation({
+    mutationFn: (payload: { backupFile: string; passphrase?: string }) =>
+      restoreBackup({ ...payload, confirm: true }),
+  })
+
+  const profileMutation = useMutation({
+    mutationFn: (payload: SchoolProfilePayload) => saveSchoolProfile(payload),
     onSuccess: () => {
-      setYearName("")
-      setStartDate("")
-      setEndDate("")
-      void yearsQuery.refetch()
+      void queryClient.invalidateQueries({ queryKey: ["school-profile"] })
+      setEditingProfile(false)
     },
   })
-  const currentMutation = useMutation({
-    mutationFn: makeYearCurrent,
-    onSuccess: () => void yearsQuery.refetch(),
-  })
-  const backupMutation = useMutation({ mutationFn: createBackup })
 
   const handleSaveProfile = (event: React.FormEvent) => {
     event.preventDefault()
-    const now = new Date()
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile))
-    localStorage.setItem(`${PROFILE_KEY}.savedAt`, now.toISOString())
-    window.dispatchEvent(new Event("schoolapp:profile-updated"))
-    setProfileSaved(true)
-    setSavedAt(now)
+    profileMutation.mutate({
+      schoolName: profile.schoolName.trim(),
+      schoolCode: profile.schoolCode.trim() || undefined,
+      address: profile.address.trim() || undefined,
+      phone: profile.phone.trim() || undefined,
+      email: profile.email.trim() || undefined,
+      backupDirectory: profile.backupDirectory.trim() || undefined,
+      autoBackupTime: profile.autoBackupTime || undefined,
+    })
+  }
+
+  const openFolderPicker = async () => {
+    if (window.desktop?.pickBackupFolder) {
+      const selected = await window.desktop.pickBackupFolder()
+      if (selected) {
+        setProfile((current) => ({ ...current, backupDirectory: selected }))
+      }
+      return
+    }
+    try {
+      const picked = await pickBackupDirectoryNative()
+      if (picked.path) {
+        setProfile((current) => ({ ...current, backupDirectory: picked.path! }))
+      }
+      return
+    } catch {
+      // Native picker unavailable — fall back to the in-app browser below.
+    }
+    setPickerMode("directory")
+    setBrowsePath(profile.backupDirectory.trim())
+    setFolderPickerOpen(true)
+  }
+
+  const openFilePicker = async () => {
+    if (window.desktop?.pickBackupFile) {
+      const selected = await window.desktop.pickBackupFile()
+      if (selected) {
+        setRestoreFile(selected)
+      }
+      return
+    }
+    try {
+      const picked = await pickBackupFileNative()
+      if (picked.path) {
+        setRestoreFile(picked.path)
+      }
+      return
+    } catch {
+      // Native picker unavailable — fall back to the in-app browser below.
+    }
+    setPickerMode("file")
+    setBrowsePath(restoreFile ? restoreFile.replace(/[\\/][^\\/]*$/, "") : "")
+    setFolderPickerOpen(true)
+  }
+
+  const handleSelectFolder = () => {
+    const selected = browseQuery.data?.current || browsePath
+    if (selected) {
+      setProfile((current) => ({ ...current, backupDirectory: selected }))
+    }
+    setFolderPickerOpen(false)
+  }
+
+  const handleSelectBackupFile = (filePath: string) => {
+    setRestoreFile(filePath)
+    setFolderPickerOpen(false)
+  }
+
+  const handleCancelEdit = () => {
+    if (profileQuery.data) {
+      setProfile(toForm(profileQuery.data))
+    }
     setEditingProfile(false)
   }
 
-  const handleEditProfile = () => {
-    setEditingProfile(true)
+  const handleRestore = () => {
+    const file = restoreFile.trim()
+    if (!file) return
+    if (!window.confirm(
+      "Restore this backup? The current database will be overwritten with the contents of the backup file. This cannot be undone."
+    )) {
+      return
+    }
+    restoreMutation.mutate({
+      backupFile: file,
+      passphrase: restorePassphrase.trim() || undefined,
+    })
   }
 
-  const savedLabel = savedAt
-    ? `Saved ${savedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-    : "Not yet saved"
+  const handleSaveBackupLocation = () => {
+    profileMutation.mutate({
+      schoolName: profile.schoolName.trim(),
+      schoolCode: profile.schoolCode.trim() || undefined,
+      address: profile.address.trim() || undefined,
+      phone: profile.phone.trim() || undefined,
+      email: profile.email.trim() || undefined,
+      backupDirectory: profile.backupDirectory.trim() || undefined,
+      autoBackupTime: profile.autoBackupTime || undefined,
+    })
+  }
+
+  const profileSaved = !!profileQuery.data && !!profileQuery.data.schoolName?.trim()
+  const backupDirConfigured = !!profileQuery.data?.backupDirectory?.trim()
+  const profileFieldsDisabled =
+    !canManageSettings || profileMutation.isPending || (profileSaved && !editingProfile)
 
   return (
     <div className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
-      <PageHeader eyebrow="Settings" title="System preferences" description="Account details, academic years, backups, and recent audit activity." />
+      <PageHeader eyebrow="Settings" title="System preferences" description="School profile, backups, roles and users, and activity." />
 
       <CardSection
         title="School profile"
         icon={School}
         accent="bg-teal-100 text-teal-700"
-        description="Saved on this computer only. There is no school-profile API yet."
+        description="Stored in the school database and shared by every signed-in user."
+        actions={
+          canManageSettings && profileSaved && !editingProfile ? (
+            <Button variant="outline" size="sm" onClick={() => setEditingProfile(true)}>
+              <Edit3 className="h-4 w-4 mr-2" /> Edit
+            </Button>
+          ) : null
+        }
       >
-        <form className="mt-1 space-y-3" onSubmit={handleSaveProfile}>
-          <Field label="School name">
-            <Input
-              value={profile.schoolName}
-              onChange={(event) => setProfile((current) => ({ ...current, schoolName: event.target.value }))}
-              disabled={!editingProfile}
-              placeholder="e.g. Springfield High"
-            />
-          </Field>
-          <Field label="Location">
-            <Input
-              value={profile.location}
-              onChange={(event) => setProfile((current) => ({ ...current, location: event.target.value }))}
-              disabled={!editingProfile}
-              placeholder="City, Country"
-            />
-          </Field>
-          <Field label="Contact">
-            <Input
-              value={profile.contact}
-              onChange={(event) => setProfile((current) => ({ ...current, contact: event.target.value }))}
-              disabled={!editingProfile}
-              placeholder="office@school.edu"
-            />
-          </Field>
+        {profileQuery.isLoading ? <LoadingState label="Loading school profile..." /> : null}
+        {profileQuery.error instanceof Error ? <Alert tone="warning">{profileQuery.error.message}</Alert> : null}
+        {!profileQuery.isLoading && !profileQuery.error ? (
+          <form className="mt-1 space-y-3" onSubmit={handleSaveProfile}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="School name">
+                <Input
+                  value={profile.schoolName}
+                  onChange={(event) => setProfile((current) => ({ ...current, schoolName: event.target.value }))}
+                  disabled={profileFieldsDisabled}
+                  placeholder="e.g. Springfield High"
+                  required
+                />
+              </Field>
+              <Field label="School code">
+                <Input
+                  value={profile.schoolCode}
+                  onChange={(event) => setProfile((current) => ({ ...current, schoolCode: event.target.value }))}
+                  disabled={profileFieldsDisabled}
+                  placeholder="e.g. SCH-001"
+                />
+              </Field>
+            </div>
+            <Field label="Address">
+              <Input
+                value={profile.address}
+                onChange={(event) => setProfile((current) => ({ ...current, address: event.target.value }))}
+                disabled={profileFieldsDisabled}
+                placeholder="Street, City, Country"
+              />
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Phone">
+                <Input
+                  value={profile.phone}
+                  onChange={(event) => setProfile((current) => ({ ...current, phone: event.target.value }))}
+                  disabled={profileFieldsDisabled}
+                  placeholder="+1 555 000 0000"
+                />
+              </Field>
+              <Field label="Email">
+                <Input
+                  value={profile.email}
+                  onChange={(event) => setProfile((current) => ({ ...current, email: event.target.value }))}
+                  disabled={profileFieldsDisabled}
+                  placeholder="office@school.edu"
+                />
+              </Field>
+            </div>
 
-          {profileSaved && (
-            <Alert tone="success" title="Profile saved">
-              Your school profile has been saved locally on this device.
-              <span className="block mt-1 text-[12px] text-emerald-700">{savedLabel}</span>
-            </Alert>
-          )}
+            {profileMutation.error instanceof Error ? <Alert tone="error">{profileMutation.error.message}</Alert> : null}
+            {profileMutation.isSuccess ? (
+              <Alert tone="success" title="Profile saved">
+                Your school profile has been updated for all users.
+              </Alert>
+            ) : null}
 
-          <div className="flex items-center gap-2">
-            {editingProfile ? (
-              <>
-                <Button type="submit" disabled={!profile.schoolName.trim()}>
-                  <Save className="h-4 w-4 mr-2" /> Save changes
+            {!canManageSettings ? (
+              <p className="text-[12px] text-slate-500">You need the Settings manage permission to edit the school profile.</p>
+            ) : null}
+
+            {canManageSettings && (!profileSaved || editingProfile) ? (
+              <div className="flex items-center gap-2">
+                <Button type="submit" disabled={!profile.schoolName.trim() || profileMutation.isPending}>
+                  <Save className="h-4 w-4 mr-2" /> {profileMutation.isPending ? "Saving..." : "Save profile"}
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => setEditingProfile(false)}>
-                  Cancel
-                </Button>
-              </>
-            ) : profileSaved ? (
-              <>
-                <Badge tone="success">
-                  <CheckCircle2 className="h-3 w-3 mr-1.5" /> Saved
-                </Badge>
-                <Button variant="outline" size="sm" onClick={handleEditProfile}>
-                  <Edit3 className="h-4 w-4 mr-2" /> Edit
-                </Button>
-              </>
-            ) : (
-              <Button type="submit" disabled={!profile.schoolName.trim()}>
-                <Save className="h-4 w-4 mr-2" /> Save profile
-              </Button>
-            )}
-          </div>
-        </form>
+                {editingProfile ? (
+                  <Button variant="outline" size="sm" onClick={handleCancelEdit}>
+                    Cancel
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </form>
+        ) : null}
       </CardSection>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <CardSection
-          title="Signed-in account"
-          icon={User}
-          accent="bg-indigo-100 text-indigo-700"
-          description="Your account credentials and role."
-        >
-          <dl className="mt-1 space-y-2 text-sm">
-            <Row label="Username" value={user?.username ?? "—"} />
-            <Row label="Full name" value={user?.fullName ?? "—"} />
-            <Row label="Role" value={formatRoleLabel(user?.roleName)} />
-            <Row label="Permissions" value={String(user?.permissions.length ?? 0)} />
-          </dl>
-        </CardSection>
-
-        <CardSection
-          title="Academic years"
-          icon={GraduationCap}
-          accent="bg-amber-100 text-amber-700"
-          description="Manage the school's academic terms."
-        >
-          <form className="mt-1 space-y-3" onSubmit={(event) => { event.preventDefault(); yearMutation.mutate() }}>
-            <Field label="Name">
-              <Input value={yearName} onChange={(event) => setYearName(event.target.value)} placeholder="2026-2027" required />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Start">
-                <DateInput value={startDate} onChange={setStartDate} required />
-              </Field>
-              <Field label="End">
-                <DateInput value={endDate} onChange={setEndDate} required />
-              </Field>
-            </div>
-            {yearMutation.error instanceof Error ? <Alert tone="error">{yearMutation.error.message}</Alert> : null}
-            <Button type="submit" disabled={yearMutation.isPending}>
-              {yearMutation.isPending ? "Adding..." : "Add year"}
-            </Button>
-          </form>
-          <div className="mt-4">
-            {yearsQuery.isLoading ? <LoadingState label="Loading years..." /> : null}
-            {yearsQuery.error instanceof Error ? <Alert tone="warning">{yearsQuery.error.message}</Alert> : null}
-            {(yearsQuery.data ?? []).length === 0 && !yearsQuery.isLoading && !yearsQuery.error ? (
-              <EmptyState title="No academic years yet">Add your first academic year above.</EmptyState>
-            ) : null}
-            {(yearsQuery.data ?? []).map((year) => (
-              <div key={year.id} className="mt-2 flex items-center justify-between rounded-xl bg-white border border-slate-200 px-3 py-2 text-sm">
-                <div>
-                  <p className="font-medium text-slate-900">{year.name}</p>
-                  <p className="text-xs text-slate-500">
-                    {formatDate(year.startDate)} – {formatDate(year.endDate)}
-                  </p>
-                </div>
-                {asBool(year.isCurrent, year.current) ? (
-                  <Badge tone="success">Current</Badge>
-                ) : (
-                  <Button size="sm" variant="outline" onClick={() => currentMutation.mutate(year.id)}>
-                    Make current
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        </CardSection>
-
-        <CardSection
           title="Backup"
           icon={Database}
           accent="bg-rose-100 text-rose-700"
-          description="Create a server-side database backup."
+          description="Create a database backup and choose where backup files are stored."
         >
-          <p className="mt-1 text-sm text-slate-500">
-            Restore still requires an administrator with the backup file path.
+          <div className="mt-1 space-y-3">
+            <div>
+              <p className="text-[12px] font-medium text-slate-500">Backup location</p>
+              <p className="mt-0.5 break-all rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[13px] text-slate-700">
+                {profile.backupDirectory.trim() || "Default folder next to the backend (backups/)"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={openFolderPicker}
+                disabled={!canManageSettings}
+              >
+                <FolderOpen className="h-4 w-4 mr-2" />
+                Choose folder...
+              </Button>
+              {canManageSettings ? (
+                <Button
+                  size="sm"
+                  onClick={handleSaveBackupLocation}
+                  disabled={profileMutation.isPending || !profile.schoolName.trim()}
+                >
+                  <Save className="h-4 w-4 mr-2" />
+                  {profileMutation.isPending ? "Saving..." : "Save location"}
+                </Button>
+              ) : null}
+            </div>
+            {profileMutation.error instanceof Error ? (
+              <Alert tone="error">{profileMutation.error.message}</Alert>
+            ) : null}
+            {profileMutation.isSuccess ? (
+              <Alert tone="success" title="Backup location saved">
+                New backups will be written to the selected folder.
+              </Alert>
+            ) : null}
+            <Field label="Backup folder path">
+              <Input
+                value={profile.backupDirectory}
+                onChange={(event) => setProfile((current) => ({ ...current, backupDirectory: event.target.value }))}
+                disabled={!canManageSettings}
+                placeholder="e.g. D:\\SchoolBackups (leave empty for the default backups folder)"
+              />
+            </Field>
+            <Field label="Automatic backup time (IST)">
+              <Input
+                type="time"
+                value={profile.autoBackupTime}
+                onChange={(event) => setProfile((current) => ({ ...current, autoBackupTime: event.target.value }))}
+                disabled={!canManageSettings}
+              />
+            </Field>
+            <p className="text-[12px] text-slate-500">
+              A backup is created automatically once a day at this time (India Standard Time) while the app is running.
+            </p>
+          </div>
+
+          <p className="mt-4 text-sm text-slate-500">
+            Backups are written as .sql files that can be restored from the Restore card.
           </p>
-          <Button className="mt-4" onClick={() => backupMutation.mutate()} disabled={backupMutation.isPending}>
-            {backupMutation.isPending ? "Creating backup…" : "Create backup"}
-          </Button>
+          <Field label="Encryption password (optional)">
+            <Input
+              type="password"
+              value={backupPassphrase}
+              onChange={(event) => setBackupPassphrase(event.target.value)}
+              disabled={!canManageBackup}
+              placeholder="Leave empty for an unencrypted backup"
+              autoComplete="new-password"
+            />
+          </Field>
+          <p className="text-[12px] text-slate-500">
+            If set, the backup file is encrypted with AES-256. You will need this password to restore it.
+          </p>
+          <div className="mt-4 flex items-center gap-2">
+            <Button
+              onClick={() => backupMutation.mutate()}
+              disabled={backupMutation.isPending || !canManageBackup || !backupDirConfigured}
+            >
+              {backupMutation.isPending ? "Creating backup…" : "Create backup"}
+            </Button>
+            <span
+              className="inline-flex cursor-help"
+              title="A backup is a full database dump (.sql) containing all school data: students and families, enrollments and class rosters, academic years, fee kinds and structures, charges, payments and concessions, transport routes and assignments, users, roles and permissions, audit logs, and the school profile including this backup location."
+            >
+              <Info className="h-4 w-4 text-slate-400" />
+            </span>
+          </div>
+          {!canManageBackup ? (
+            <p className="mt-2 text-[12px] text-slate-500">You need the Backup manage permission to create backups.</p>
+          ) : null}
+          {canManageBackup && !backupDirConfigured ? (
+            <p className="mt-2 text-[12px] text-slate-500">
+              Choose a backup folder above and save the profile before creating a backup.
+            </p>
+          ) : null}
           {backupMutation.error instanceof Error ? (
             <div className="mt-3"><Alert tone="error">{backupMutation.error.message}</Alert></div>
           ) : null}
@@ -287,67 +465,213 @@ export function SettingsPage() {
             </div>
           ) : null}
         </CardSection>
-      </div>
+
+        <CardSection
+          title="Restore"
+          icon={RotateCcw}
+          accent="bg-orange-100 text-orange-700"
+          description="Validate a backup file before restoring the database."
+        >
+          <p className="mt-1 text-[12px] text-slate-500">
+            Select a backup file created by this app. Backup files use the <span className="font-medium text-slate-700">.sql</span> extension
+            (<span className="font-medium text-slate-700">.dump</span> and <span className="font-medium text-slate-700">.backup</span> files are also accepted).
+          </p>
+          <div className="mt-3 space-y-3">
+            <Field label="Backup file">
+              <Input
+                value={restoreFile}
+                onChange={(event) => setRestoreFile(event.target.value)}
+                disabled={!canManageBackup}
+                placeholder="e.g. D:\\SchoolBackups\\school_dev_backup_20261113_153000.sql"
+              />
+            </Field>
+            <Field label="Decryption password">
+              <Input
+                type="password"
+                value={restorePassphrase}
+                onChange={(event) => setRestorePassphrase(event.target.value)}
+                disabled={!canManageBackup}
+                placeholder="Required only for encrypted backups"
+                autoComplete="off"
+              />
+            </Field>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={openFilePicker}
+                disabled={!canManageBackup}
+              >
+                <FolderOpen className="h-4 w-4 mr-2" />
+                Browse...
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleRestore}
+                disabled={restoreMutation.isPending || !restoreFile.trim() || !canManageBackup}
+              >
+                <RotateCcw className="h-4 w-4 mr-2" />
+                {restoreMutation.isPending ? "Restoring..." : "Restore"}
+              </Button>
+            </div>
+            {!canManageBackup ? (
+              <p className="text-[12px] text-slate-500">You need the Backup manage permission to restore backups.</p>
+            ) : null}
+            {restoreMutation.error instanceof Error ? (
+              <Alert tone="error">{restoreMutation.error.message}</Alert>
+            ) : null}
+            {restoreMutation.data ? (
+              <Alert tone={restoreMutation.data.success ? "success" : "warning"} title={`Restore ${restoreMutation.data.status}`}>
+                {restoreMutation.data.message}
+                <span className="block mt-1 text-[12px]">{restoreMutation.data.backupFile}</span>
+              </Alert>
+            ) : null}
+          </div>
+        </CardSection>
+
+      {(user?.permissions ?? []).includes("USER_MANAGE") || canManageRoles ? (
+        <CardSection
+          title="Roles & users"
+          icon={Shield}
+          accent="bg-slate-100 text-slate-700"
+          description="Roles define permissions; user accounts log in with a role and password."
+          actions={
+            <Link to="/settings/access">
+              <Button size="sm">
+                <Shield className="h-4 w-4 mr-2" /> Manage access
+              </Button>
+            </Link>
+          }
+        >
+          <div className="flex flex-wrap gap-2">
+            {(rolesQuery.data ?? []).map((role) => (
+              <Badge key={role.id}>{role.name}</Badge>
+            ))}
+          </div>
+        </CardSection>
+      ) : null}
 
       <CardSection
-        title="Roles"
-        icon={Shield}
-        accent="bg-slate-100 text-slate-700"
-        description="System roles available in your account."
-      >
-        {rolesQuery.isLoading ? <LoadingState label="Loading roles..." /> : null}
-        {rolesQuery.error instanceof Error ? <Alert tone="warning">{rolesQuery.error.message}</Alert> : null}
-        {(rolesQuery.data ?? []).length === 0 && !rolesQuery.isLoading ? (
-          <EmptyState title="No roles visible">You may not have permission to view roles.</EmptyState>
-        ) : null}
-        <div className="mt-3 flex flex-wrap gap-2">
-          {(rolesQuery.data ?? []).map((role) => (
-            <Badge key={role.id}>{role.name}</Badge>
-          ))}
-        </div>
-      </CardSection>
-
-      <CardSection
-        title="Recent audit activity"
+        title="Audit activity"
         icon={Clock}
         accent="bg-slate-100 text-slate-700"
-        description="Last 20 audit log entries."
+        description="Review the history of changes made in the app."
+        actions={
+          <Link to="/settings/audit">
+            <Button size="sm">
+              <Clock className="h-4 w-4 mr-2" /> View activity
+            </Button>
+          </Link>
+        }
       >
-        {auditQuery.isLoading ? <LoadingState label="Loading audit log..." /> : null}
-        {auditQuery.error instanceof Error ? <Alert tone="warning">{auditQuery.error.message}</Alert> : null}
-        {(auditQuery.data ?? []).length > 0 ? (
-          <Table className="mt-3">
-            <THead>
-              <Th>When</Th>
-              <Th>Action</Th>
-              <Th>Table</Th>
-              <Th>Row</Th>
-            </THead>
-            <TBody>
-              {(auditQuery.data ?? []).map((entry) => (
-                <tr key={entry.id} className="text-sm">
-                  <Td>{formatDateTime(entry.occurredAt)}</Td>
-                  <Td className="font-medium text-slate-700">{entry.action}</Td>
-                  <Td>{entry.tableName}</Td>
-                  <Td className="tnum">{entry.rowId}</Td>
-                </tr>
-              ))}
-            </TBody>
-          </Table>
-        ) : null}
-        {(auditQuery.data ?? []).length === 0 && !auditQuery.isLoading && !auditQuery.error ? (
-          <EmptyState title="No audit activity yet">Recent actions will appear here.</EmptyState>
-        ) : null}
+        <p className="text-[13px] text-slate-500">
+          See who changed what across the app.
+        </p>
       </CardSection>
+    </div>
+
+      {folderPickerOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <Card className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden">
+            <header className="border-b border-slate-200 px-5 py-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    {pickerMode === "file" ? "Choose backup file" : "Choose backup folder"}
+                  </h2>
+                  <p className="mt-0.5 text-[12px] text-slate-500">
+                    {pickerMode === "file" ? "Navigate to the folder, then click a backup file." : "Navigate to the folder where backups should be saved."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFolderPickerOpen(false)}
+                  aria-label="Close"
+                  className="grid h-8 w-8 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="mt-3 flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5">
+                <Folder className="h-4 w-4 shrink-0 text-slate-400" />
+                <span className="truncate font-mono text-[12px] text-slate-700">
+                  {browseQuery.data?.current || "This computer"}
+                </span>
+              </div>
+            </header>
+            <div className="min-h-64 flex-1 overflow-y-auto px-3 py-2">
+              {browseQuery.isLoading ? <LoadingState label="Loading..." /> : null}
+              {browseQuery.error instanceof Error ? <Alert tone="warning">{browseQuery.error.message}</Alert> : null}
+              {browseQuery.data?.parent ? (
+                <button
+                  type="button"
+                  onClick={() => setBrowsePath(browseQuery.data!.parent!)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  <ArrowUp className="h-4 w-4 text-slate-400" />
+                  Up to {browseQuery.data.parent}
+                </button>
+              ) : null}
+              {(browseQuery.data?.directories ?? []).map((entry) => (
+                <button
+                  key={entry.path}
+                  type="button"
+                  onClick={() => setBrowsePath(entry.path)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-100"
+                >
+                  <Folder className="h-4 w-4 shrink-0 text-amber-500" />
+                  <span className="truncate">{entry.name}</span>
+                </button>
+              ))}
+              {pickerMode === "file"
+                ? (browseQuery.data?.files ?? [])
+                    .filter((file) => /\.(sql|dump|backup)$/i.test(file.name))
+                    .map((entry) => (
+                      <button
+                        key={entry.path}
+                        type="button"
+                        onClick={() => handleSelectBackupFile(entry.path)}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-100"
+                      >
+                        <FileText className="h-4 w-4 shrink-0 text-slate-400" />
+                        <span className="truncate">{entry.name}</span>
+                      </button>
+                    ))
+                : null}
+              {browseQuery.data
+                && browseQuery.data.directories.length === 0
+                && (pickerMode !== "file" || (browseQuery.data.files ?? []).filter((f) => /\.(sql|dump|backup)$/i.test(f.name)).length === 0)
+                && !browseQuery.isLoading ? (
+                <p className="px-3 py-4 text-center text-[12px] text-slate-500">
+                  {pickerMode === "file" ? "No backup files in this folder." : "This folder has no subfolders."}
+                </p>
+              ) : null}
+            </div>
+            <footer className="flex items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
+              <span className="text-[12px] text-slate-500">
+                {pickerMode === "file" ? "Click a backup file to select it." : " "}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => setFolderPickerOpen(false)}>
+                  Cancel
+                </Button>
+                {pickerMode === "directory" ? (
+                  <Button
+                    size="sm"
+                    onClick={handleSelectFolder}
+                    disabled={!browseQuery.data?.current}
+                  >
+                    Select this folder
+                  </Button>
+                ) : null}
+              </div>
+            </footer>
+          </Card>
+        </div>
+      ) : null}
     </div>
   )
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-4 rounded-xl bg-white border border-slate-200 px-3 py-2">
-      <span className="text-slate-500">{label}</span>
-      <span className="font-medium text-slate-900">{value}</span>
-    </div>
-  )
-}
+
+

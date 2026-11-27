@@ -4,7 +4,11 @@ import com.school.api.common.BadRequestException;
 import com.school.api.common.ConflictException;
 import com.school.api.common.NotFoundException;
 import com.school.api.security.audit.AuditService;
+import com.school.api.security.auth.AuthPrincipal;
 import com.school.api.security.role.RoleRepository;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +62,19 @@ public class UserService {
             throw new NotFoundException("Role not found");
         }
 
+        AuthPrincipal principal = currentPrincipal();
+        if (principal == null
+                || principal.roleName() == null
+                || !principal.roleName().equalsIgnoreCase("Admin")) {
+            throw new AccessDeniedException(
+                    "Only administrators can create user accounts");
+        }
+
+        if (isAdminRole(request.roleId())) {
+            throw new ConflictException(
+                    "The Admin role cannot be assigned to a user account");
+        }
+
         validatePassword(request.password());
 
         String passwordHash = passwordEncoder.encode(request.password());
@@ -87,6 +104,35 @@ public class UserService {
     public UserResponse update(long id, UserUpdateRequest request) {
         UserResponse existing = findById(id);
 
+        protectAdminTarget(existing);
+
+        AuthPrincipal principal = currentPrincipal();
+        if (principal != null && principal.id() == id && !request.isActive()) {
+            throw new BadRequestException("You cannot deactivate your own account");
+        }
+
+        boolean passwordChange = request.password() != null && !request.password().isBlank();
+        if (passwordChange
+                && (principal == null
+                || principal.roleName() == null
+                || !principal.roleName().equalsIgnoreCase("Admin"))) {
+            throw new AccessDeniedException(
+                    "Only administrators can reset user passwords");
+        }
+
+        if (isAdminRole(request.roleId())
+                && (existing.roleId() == null || !isAdminRole(existing.roleId()))) {
+            throw new ConflictException(
+                    "The Admin role cannot be assigned to a user account");
+        }
+
+        if (principal != null
+                && principal.id() == id
+                && "Admin".equalsIgnoreCase(existing.roleName())
+                && !request.roleId().equals(existing.roleId())) {
+            throw new BadRequestException("You cannot change your own admin role");
+        }
+
         if (roles.findById(request.roleId()).isEmpty()) {
             throw new NotFoundException("Role not found");
         }
@@ -96,6 +142,11 @@ public class UserService {
 
         if (repo.updateUser(id, request.roleId(), fullName, active) == 0) {
             throw new NotFoundException("User not found");
+        }
+
+        if (request.password() != null && !request.password().isBlank()) {
+            validatePassword(request.password());
+            repo.updatePassword(id, passwordEncoder.encode(request.password()));
         }
 
         auditService.record(
@@ -113,6 +164,13 @@ public class UserService {
     public void delete(long id) {
         UserResponse existing = findById(id);
 
+        protectAdminTarget(existing);
+
+        AuthPrincipal principal = currentPrincipal();
+        if (principal != null && principal.id() == id) {
+            throw new BadRequestException("You cannot delete your own account");
+        }
+
         if (repo.deleteUser(id) == 0) {
             throw new NotFoundException("User not found");
         }
@@ -124,6 +182,35 @@ public class UserService {
                 "{\"username\":\"" + jsonString(existing.username()) + "\",\"full_name\":\"" + jsonString(existing.fullName()) + "\"}",
                 null
         );
+    }
+
+    // Only administrators may modify accounts that hold the Admin role
+    private void protectAdminTarget(UserResponse target) {
+        AuthPrincipal principal = currentPrincipal();
+        if (principal != null
+                && target.roleName() != null
+                && target.roleName().equalsIgnoreCase("Admin")
+                && !principal.roleName().equalsIgnoreCase("Admin")) {
+            throw new AccessDeniedException(
+                    "Only administrators can modify admin accounts");
+        }
+    }
+
+    private boolean isAdminRole(long roleId) {
+        return roles.findByName("Admin")
+                .map(role -> role.id() == roleId)
+                .orElse(false);
+    }
+
+    private AuthPrincipal currentPrincipal() {
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof AuthPrincipal principal)) {
+            return null;
+        }
+        return principal;
     }
 
     private void validatePassword(String password) {

@@ -67,10 +67,12 @@ public final class FinanceResponse {
             String admissionNumber,
             long academicYearId,
             String academicYearName,
+            LocalDate academicYearStartDate,
             long classId,
             String grade,
             String section,
             BigDecimal concessionAmount,
+            String concessionFrequency,
             String status
     ) {}
 
@@ -81,6 +83,12 @@ public final class FinanceResponse {
             BigDecimal totalPayments,
             BigDecimal concessionAmount,
             BigDecimal balance
+    ) {}
+
+    public record PreviousBalanceInfo(
+            BigDecimal amount,
+            BigDecimal paid,
+            BigDecimal remaining
     ) {}
 
     public record DuesSummary(
@@ -101,7 +109,8 @@ public final class FinanceResponse {
             BigDecimal totalPayments,
             BigDecimal totalConcessions,
             BigDecimal outstandingDues,
-            BigDecimal collectionRate
+            BigDecimal collectionRate,
+            BigDecimal previousBalanceOutstanding
     ) {}
 
     public record DashboardBreakdown(
@@ -118,6 +127,7 @@ public final class FinanceResponse {
             String grade,
             String section,
             String academicYearName,
+            String status,
             BigDecimal amount
     ) {}
 
@@ -126,7 +136,8 @@ public final class FinanceResponse {
             LocalDate asOfDate,
             List<Charge> charges,
             List<Payment> payments,
-            DuesSummary dues
+            DuesSummary dues,
+            PreviousBalanceInfo previousBalance
     ) {}
 }
 

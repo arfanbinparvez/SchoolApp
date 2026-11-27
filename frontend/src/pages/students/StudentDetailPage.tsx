@@ -9,6 +9,7 @@ import { Card, CardHeader } from "@/components/ui/card"
 import { ErrorSummary } from "@/components/ui/error-summary"
 import { DateInput, Input, Select, Textarea } from "@/components/ui/input"
 import { SidePanel } from "@/components/ui/side-panel"
+import { Dialog, DialogPortal, DialogBackdrop, DialogViewport, DialogPopup, DialogHeader, DialogFooter } from "@/components/ui/dialog"
 import { Table, TBody, Td, Th, THead } from "@/components/ui/table"
 import {
   createPayment,
@@ -16,6 +17,7 @@ import {
   discontinueEnrollment,
   getFinanceStatement,
   getStudentEnrollments,
+  getStudentMovements,
   getStudentForEditing,
   getRouteAssignments,
   listFeeKinds,
@@ -27,9 +29,16 @@ import {
   updateEnrollment,
   updateFamily,
   updateStudent,
+  getStudentNotes,
+  createStudentNote,
+  updateStudentNote,
+  deleteStudentNote,
+  getPreviousBalance,
+  listYears,
   type EnrollmentView,
+  type MovementView,
 } from "@/lib/api"
-import { classTitle, formatCurrency, formatDate, maskIdentifier, todayIso } from "@/lib/format"
+import { asBool, classTitle, formatCurrency, formatDate, formatDateTime, formatMonthYear, maskIdentifier, todayIso } from "@/lib/format"
 import {
   CATEGORIES,
   GENDERS,
@@ -51,7 +60,7 @@ import {
 } from "@/lib/student-validation"
 import { cn } from "@/lib/utils"
 
-type Tab = "enrollments" | "details" | "family" | "fees"
+type Tab = "enrollments" | "details" | "family" | "fees" | "notes"
 type Panel = "student" | "family" | "enrollment" | "payment" | "concession" | null
 
 const TABS: Array<{ id: Tab; label: string }> = [
@@ -59,6 +68,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "details", label: "Student details" },
   { id: "family", label: "Family" },
   { id: "fees", label: "Fee details" },
+  { id: "notes", label: "Notes" },
 ]
 
 export function StudentDetailPage() {
@@ -82,6 +92,13 @@ export function StudentDetailPage() {
   const [discontinueErrors, setDiscontinueErrors] = useState<{ discontinuationDate?: string; reason?: string }>({})
   const [discontinueFormError, setDiscontinueFormError] = useState<string | null>(null)
 
+  // Notes dialog state
+  const [noteDialogOpen, setNoteDialogOpen] = useState(false)
+  const [noteDialogMode, setNoteDialogMode] = useState<"create" | "view" | "edit">("create")
+  const [noteDialogNoteId, setNoteDialogNoteId] = useState<number | null>(null)
+  const [noteDialogText, setNoteDialogText] = useState("")
+  const [noteError, setNoteError] = useState<string | null>(null)
+
   // Payment panel state
   const [paymentFeeKindId, setPaymentFeeKindId] = useState("")
   const [paymentAmount, setPaymentAmount] = useState("")
@@ -91,11 +108,11 @@ export function StudentDetailPage() {
   const [paymentRemarks, setPaymentRemarks] = useState("")
   const [paymentError, setPaymentError] = useState<string | null>(null)
 
-  // Concession panel state
-  const [concessionAmountInput, setConcessionAmountInput] = useState("")
-  const [concessionFrequencyInput, setConcessionFrequencyInput] = useState("monthly")
-  const [concessionReasonInput, setConcessionReasonInput] = useState("")
-  const [concessionError, setConcessionError] = useState<string | null>(null)
+// Concession panel state
+const [concessionAmountInput, setConcessionAmountInput] = useState("")
+const [concessionFrequencyInput, setConcessionFrequencyInput] = useState("monthly")
+const [concessionReasonInput, setConcessionReasonInput] = useState("")
+const [concessionError, setConcessionError] = useState<string | null>(null)
 
   const detailQuery = useQuery({
     queryKey: ["student", studentId],
@@ -107,16 +124,48 @@ export function StudentDetailPage() {
     queryFn: () => getStudentEnrollments(studentId),
     enabled: Number.isFinite(studentId),
   })
+  const movementsQuery = useQuery({
+    queryKey: ["student-movements", studentId],
+    queryFn: () => getStudentMovements(studentId),
+    enabled: Number.isFinite(studentId),
+  })
+  const notesQuery = useQuery({
+    queryKey: ["student-notes", studentId],
+    queryFn: () => getStudentNotes(studentId),
+    enabled: Number.isFinite(studentId),
+  })
+  const previousBalanceQuery = useQuery({
+    queryKey: ["previous-balance", studentId],
+    queryFn: () => getPreviousBalance(studentId),
+    enabled: Number.isFinite(studentId),
+  })
+  const notes = useMemo(() => notesQuery.data ?? [], [notesQuery.data])
+
   const enrollments = useMemo(() => enrollmentsQuery.data ?? [], [enrollmentsQuery.data])
+  const movements = useMemo(() => movementsQuery.data ?? [], [movementsQuery.data])
+
+  const currentMonthMovements = useMemo(() => {
+    const today = new Date(todayIso())
+    return movements.filter((m) => {
+      const d = new Date(m.movementDate)
+      return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth()
+    })
+  }, [movements])
+
+  const yearsQuery = useQuery({ queryKey: ["years"], queryFn: listYears })
+  const currentYearId = (yearsQuery.data ?? []).find((year) => asBool(year.isCurrent, year.current))?.id
 
   const selectedEnrollment: EnrollmentView | undefined = useMemo(() => {
     const chosen = preferredEnrollmentId
       ? enrollments.find((item) => item.id === preferredEnrollmentId)
       : undefined
     return (
-      chosen ?? enrollments.find((item) => item.status.toLowerCase().includes("active")) ?? enrollments[0]
+      chosen
+      ?? (currentYearId != null ? enrollments.find((item) => item.academicYearId === currentYearId) : undefined)
+      ?? enrollments.find((item) => item.status.toLowerCase().includes("active"))
+      ?? enrollments[0]
     )
-  }, [enrollments, preferredEnrollmentId])
+  }, [enrollments, preferredEnrollmentId, currentYearId])
 
   const financeStatementQuery = useQuery({
     queryKey: ["finance-statement", selectedEnrollment?.id],
@@ -126,6 +175,7 @@ export function StudentDetailPage() {
     },
     enabled: Boolean(selectedEnrollment),
     refetchInterval: 30000,
+    refetchOnWindowFocus: true,
   })
 
   const feeKindsQuery = useQuery({
@@ -349,14 +399,65 @@ export function StudentDetailPage() {
     },
   })
 
-  const syncFeesMutation = useMutation({
-    mutationFn: () => syncEnrollmentFees(selectedEnrollment!.id),
+  const createNoteMutation = useMutation({
+    mutationFn: () => createStudentNote(studentId, noteDialogText),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["finance-statement", selectedEnrollment?.id] })
-      void queryClient.invalidateQueries({ queryKey: ["finance-dashboard"] })
-      void queryClient.invalidateQueries({ queryKey: ["finance-dashboard"] })
+      setNoteDialogText("")
+      setNoteDialogOpen(false)
+      setNoteError(null)
+      void queryClient.invalidateQueries({ queryKey: ["student-notes", studentId] })
+    },
+    onError: (err: unknown) => {
+      setNoteError(err instanceof Error ? err.message : "Failed to add note")
     },
   })
+
+  const updateNoteMutation = useMutation({
+    mutationFn: () => updateStudentNote(studentId, noteDialogNoteId!, noteDialogText),
+    onSuccess: () => {
+      setNoteDialogText("")
+      setNoteDialogNoteId(null)
+      setNoteDialogOpen(false)
+      setNoteError(null)
+      void queryClient.invalidateQueries({ queryKey: ["student-notes", studentId] })
+    },
+    onError: (err: unknown) => {
+      setNoteError(err instanceof Error ? err.message : "Failed to update note")
+    },
+  })
+
+  const deleteNoteMutation = useMutation({
+    mutationFn: () => deleteStudentNote(studentId, noteIdToDelete!),
+    onSuccess: () => {
+      setNoteIdToDelete(null)
+      setNoteDialogOpen(false)
+      setNoteError(null)
+      void queryClient.invalidateQueries({ queryKey: ["student-notes", studentId] })
+    },
+    onError: (err: unknown) => {
+      setNoteError(err instanceof Error ? err.message : "Failed to delete note")
+    },
+  })
+
+  const [noteIdToDelete, setNoteIdToDelete] = useState<number | null>(null)
+
+  const handleAddNote = () => {
+    if (!noteDialogText.trim()) return
+    setNoteDialogMode("create")
+    createNoteMutation.mutate()
+  }
+
+  const handleEditNote = () => {
+    if (!noteDialogText.trim() || noteDialogNoteId == null) return
+    setNoteDialogMode("edit")
+    updateNoteMutation.mutate()
+  }
+
+  const handleDeleteNote = (noteId: number) => {
+    if (!window.confirm("Delete this note?")) return
+    setNoteIdToDelete(noteId)
+    deleteNoteMutation.mutate()
+  }
 
   if (detailQuery.isLoading) return <LoadingState label="Loading student..." />
   if (detailQuery.error instanceof Error) return <Alert tone="error">{detailQuery.error.message}</Alert>
@@ -480,110 +581,158 @@ export function StudentDetailPage() {
 
       {tab === "enrollments" ? (
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_448px]">
-          {enrollmentsQuery.isLoading ? (
-            <LoadingState label="Loading enrollments..." />
-          ) : enrollmentsQuery.error instanceof Error ? (
-            <Alert tone="error">{enrollmentsQuery.error.message}</Alert>
-          ) : enrollments.length === 0 ? (
-            <EmptyState title="No enrollments yet">This student is not placed in a class for any year.</EmptyState>
-          ) : (
-            <Table
-              footer={
-                <p className="flex items-center gap-2.5 text-[12px]">
-                  <span className="tnum text-slate-500">
-                    {enrollments.length} {enrollments.length === 1 ? "enrollment" : "enrollments"}
-                  </span>
-                  <span aria-hidden className="h-3 w-px bg-slate-200" />
-                  <span className="text-slate-500">Admitted {formatDate(student.dateOfAdmission)}</span>
-                </p>
-              }
-            >
-              <THead>
-                <Th>Academic year</Th>
-                <Th>Class</Th>
-                <Th className="w-16">Roll</Th>
-                <Th className="w-32">Status</Th>
-                <Th className="w-32">Concession</Th>
-              </THead>
-              <TBody>
-                {enrollments.map((enrollment) => {
-                  const isSelected = enrollment.id === selectedEnrollment?.id
-                  return (
-                    <tr
-                      key={enrollment.id}
-                      className={cn("cursor-pointer", isSelected ? "bg-teal-50/70" : "hover:bg-slate-50/80")}
-                      onClick={() => setPreferredEnrollmentId(enrollment.id)}
-                    >
-                      <Td className="tnum font-medium text-slate-900">{enrollment.academicYear}</Td>
-                      <Td>{classTitle(enrollment.grade, enrollment.section)}</Td>
-                      <Td className="tnum">{enrollment.rollNumber ?? "—"}</Td>
-                      <Td>
-                        <Badge tone={statusTone(enrollment.status)} dot>
-                          {enrollment.status}
-                        </Badge>
-                      </Td>
-                      <Td className="tnum">
-                        {enrollment.concessionAmount > 0 ? formatCurrency(enrollment.concessionAmount) : "—"}
-                      </Td>
-                    </tr>
-                  )
-                })}
-              </TBody>
-            </Table>
-          )}
-
-          {selectedEnrollment ? (
-            <Card className="p-0">
-              <CardHeader
-                title="Enrollment"
-                aside={<span className="tnum text-[12px] text-slate-500">{selectedEnrollment.academicYear}</span>}
-              />
-              <div className="px-4 py-4">
-                <p className="text-[15px] font-semibold leading-6 text-slate-900">{student.name}</p>
-                <p className="tnum mt-0.5 text-[12px] text-slate-500">{student.admissionNumber}</p>
-                <dl className="mt-4 space-y-2.5 text-[13px]">
-                  <Row label="Academic year" value={selectedEnrollment.academicYear} mono />
-                  <Row label="Class" value={classTitle(selectedEnrollment.grade, selectedEnrollment.section)} />
-                  <Row label="Roll number" value={selectedEnrollment.rollNumber ?? "—"} mono />
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Status</dt>
-                    <dd>
-                      <Badge tone={statusTone(selectedEnrollment.status)} dot>
-                        {selectedEnrollment.status}
-                      </Badge>
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-              <footer className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-4 py-3">
-                <Button size="sm" onClick={() => openPanel("enrollment")}>
-                  <Pencil aria-hidden className="h-3.5 w-3.5" />
-                  Edit enrollment
-                </Button>
-                {selectedEnrollment.status.toLowerCase() === "active" ? (
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    onClick={() => {
-                      setDiscontinuePanel(true)
-                      setDiscontinueDraft({ discontinuationDate: "", reason: "", remarks: "", duesCleared: false })
-                      setDiscontinueErrors({})
-                      setDiscontinueFormError(null)
-                    }}
-                    disabled={discontinueMutation.isPending}
-                  >
-                    {discontinueMutation.isPending ? "Discontinuing..." : "Discontinue"}
-                  </Button>
-                ) : null}
-                <Link
-                  to={`/classes/${selectedEnrollment.classId}?yearId=${selectedEnrollment.academicYearId}`}
-                  className="inline-flex h-8 items-center rounded-md border border-slate-200 bg-white px-2.5 text-[12px] font-semibold text-slate-700 shadow-xs hover:border-teal-200 hover:bg-teal-50 hover:text-teal-800"
+          {/* Left column: enrollment table + movement history */}
+          <div className="lg:col-start-1 lg:col-end-2">
+            {enrollmentsQuery.isLoading ? (
+              <LoadingState label="Loading enrollments..." />
+            ) : enrollmentsQuery.error instanceof Error ? (
+              <Alert tone="error">{enrollmentsQuery.error.message}</Alert>
+            ) : enrollments.length === 0 ? (
+              <EmptyState title="No enrollments yet">This student is not placed in a class for any year.</EmptyState>
+            ) : (
+              <>
+                <Table
+                  footer={
+                    <p className="flex items-center gap-2.5 text-[12px]">
+                      <span className="tnum text-slate-500">
+                        {enrollments.length} {enrollments.length === 1 ? "enrollment" : "enrollments"}
+                      </span>
+                      <span aria-hidden className="h-3 w-px bg-slate-200" />
+                      <span className="text-slate-500">Admitted {formatDate(student.dateOfAdmission)}</span>
+                    </p>
+                  }
                 >
-                  Open class roster
-                </Link>
-              </footer>
-            </Card>
-          ) : null}
+                  <THead>
+                    <Th>Academic year</Th>
+                    <Th>Class</Th>
+                    <Th className="w-16">Roll</Th>
+                    <Th className="w-32">Status</Th>
+                    <Th className="w-32">Concession</Th>
+                  </THead>
+                  <TBody>
+                    {enrollments.map((enrollment) => {
+                      const isSelected = enrollment.id === selectedEnrollment?.id
+                      return (
+                        <tr
+                          key={enrollment.id}
+                          className={cn("cursor-pointer", isSelected ? "bg-teal-50/70" : "hover:bg-slate-50/80")}
+                          onClick={() => setPreferredEnrollmentId(enrollment.id)}
+                        >
+                          <Td className="tnum font-medium text-slate-900">{enrollment.academicYear}</Td>
+                          <Td>{classTitle(enrollment.grade, enrollment.section)}</Td>
+                          <Td className="tnum">{enrollment.rollNumber ?? "—"}</Td>
+                          <Td>
+                            <Badge tone={statusTone(enrollment.status)} dot>
+                              {enrollment.status}
+                            </Badge>
+                          </Td>
+                          <Td className="tnum">
+                            {enrollment.concessionAmount > 0 ? formatCurrency(enrollment.concessionAmount) : "—"}
+                          </Td>
+                        </tr>
+                      )
+                    })}
+                  </TBody>
+                </Table>
+
+                {movements.length > 0 && (
+                  <Card className="mt-4">
+                    <CardHeader title="Movement history" />
+                    <div className="px-4 py-4">
+                      <Table>
+                        <THead>
+                          <Th>Date</Th>
+                          <Th>Type</Th>
+                          <Th>From</Th>
+                          <Th>To</Th>
+                          <Th>Roll</Th>
+                          <Th>Note</Th>
+                        </THead>
+                        <TBody>
+                          {movements.map((m: MovementView) => (
+                            <tr key={m.id} className="text-[13px]">
+                              <Td className="tnum">{formatDate(m.movementDate)}</Td>
+                              <Td>
+                                <Badge tone="info">
+                                  {m.movementType}
+                                </Badge>
+                              </Td>
+                              <Td className="tnum">
+                                {classTitle(m.fromGrade, m.fromSection)} · Roll {m.fromRollNumber}
+                              </Td>
+                              <Td className="tnum">
+                                {classTitle(m.toGrade, m.toSection)} · Roll {m.toRollNumber}
+                              </Td>
+                              <Td className="tnum">
+                                {m.fromRollNumber} → {m.toRollNumber}
+                              </Td>
+                              <Td className="text-slate-600">{m.reason}</Td>
+                            </tr>
+                          ))}
+                        </TBody>
+                      </Table>
+                    </div>
+                  </Card>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Right column: enrollment details card */}
+          <div className="lg:col-start-2 lg:col-end-3">
+            {selectedEnrollment ? (
+              <Card className="p-0">
+                <CardHeader
+                  title="Enrollment"
+                  aside={<span className="tnum text-[12px] text-slate-500">{selectedEnrollment.academicYear}</span>}
+                />
+                <div className="px-4 py-4">
+                  <p className="text-[15px] font-semibold leading-6 text-slate-900">{student.name}</p>
+                  <p className="tnum mt-0.5 text-[12px] text-slate-500">{student.admissionNumber}</p>
+                  <dl className="mt-4 space-y-2.5 text-[13px]">
+                    <Row label="Academic year" value={selectedEnrollment.academicYear} mono />
+                    <Row label="Class" value={classTitle(selectedEnrollment.grade, selectedEnrollment.section)} />
+                    <Row label="Roll number" value={selectedEnrollment.rollNumber ?? "—"} mono />
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-slate-500">Status</dt>
+                      <dd>
+                        <Badge tone={statusTone(selectedEnrollment.status)} dot>
+                          {selectedEnrollment.status}
+                        </Badge>
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+                <footer className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-4 py-3">
+                  <Button size="sm" onClick={() => openPanel("enrollment")}>
+                    <Pencil aria-hidden className="h-3.5 w-3.5" />
+                    Edit enrollment
+                  </Button>
+                  {selectedEnrollment.status.toLowerCase() === "active" ? (
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => {
+                        setDiscontinuePanel(true)
+                        setDiscontinueDraft({ discontinuationDate: "", reason: "", remarks: "", duesCleared: false })
+                        setDiscontinueErrors({})
+                        setDiscontinueFormError(null)
+                      }}
+                      disabled={discontinueMutation.isPending}
+                    >
+                      {discontinueMutation.isPending ? "Discontinuing..." : "Discontinue"}
+                    </Button>
+                  ) : null}
+                  <Link
+                    to={`/classes/${selectedEnrollment.classId}?yearId=${selectedEnrollment.academicYearId}`}
+                    className="inline-flex h-8 items-center rounded-md border border-slate-200 bg-white px-2.5 text-[12px] font-semibold text-slate-700 shadow-xs hover:border-teal-200 hover:bg-teal-50 hover:text-teal-800"
+                  >
+                    Open class roster
+                  </Link>
+                </footer>
+              </Card>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -657,24 +806,42 @@ export function StudentDetailPage() {
             <Card>
               <CardHeader
                 title="Fee details"
-                aside={
-                  <div className="flex items-center gap-2">
-                    <span className="tnum text-[12px] text-slate-500">{selectedEnrollment.academicYear}</span>
-                    <Button variant="outline" size="sm" onClick={() => syncFeesMutation.mutate()} disabled={syncFeesMutation.isPending}>
-                      <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", syncFeesMutation.isPending && "animate-spin")} />
-                      {syncFeesMutation.isPending ? "Syncing…" : "Sync fees"}
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={openPaymentPanel}>
-                      <CreditCard className="mr-1.5 h-3.5 w-3.5" />
-                      Record payment
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={openConcessionPanel}>
-                      <Plus className="mr-1.5 h-3.5 w-3.5" />
-                      Concession
-                    </Button>
-                  </div>
-                }
+                  aside={
+                    <div className="flex items-center gap-2">
+                      <Select
+                        value={selectedEnrollment.academicYearId}
+                        onChange={(event) => {
+                          const match = enrollments.find((item) => item.academicYearId === Number(event.target.value))
+                          if (match) setPreferredEnrollmentId(match.id)
+                        }}
+                        className="h-8 w-auto text-[12px]"
+                        aria-label="Academic year"
+                      >
+                        {enrollments.map((item) => (
+                          <option key={item.id} value={item.academicYearId}>{item.academicYear}</option>
+                        ))}
+                      </Select>
+                      <Button variant="outline" size="sm" onClick={() => financeStatementQuery.refetch()} disabled={financeStatementQuery.isFetching} title="Refresh fee statement">
+                        <RefreshCw className={cn("mr-1 h-3.5 w-3.5", financeStatementQuery.isFetching && "animate-spin")} />
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={openPaymentPanel}>
+                        <CreditCard className="mr-1.5 h-3.5 w-3.5" />
+                        Record payment
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={openConcessionPanel}>
+                        <Plus className="mr-1.5 h-3.5 w-3.5" />
+                        Concession
+                      </Button>
+                    </div>
+                  }
               />
+              {currentMonthMovements.length > 0 && (
+                <div className="mt-3">
+                  <Alert tone="info">
+                    This student was internally moved to a new class this month. The new class&rsquo;s fee structure will be applied starting next month. Current month charges remain at the previous class&rsquo;s rate.
+                  </Alert>
+                </div>
+              )}
               <div className="px-4 py-4">
                 <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-slate-500">Transport fee</h3>
                 <div className="mt-2 grid gap-x-8 gap-y-2 rounded-lg bg-slate-50 px-3 py-3 sm:grid-cols-3">
@@ -708,12 +875,13 @@ export function StudentDetailPage() {
                   </div>
                 )}
 
-                {syncFeesMutation.isError ? (
-                  <div className="mt-3"><Alert tone="error">{syncFeesMutation.error instanceof Error ? syncFeesMutation.error.message : "Failed to sync class fees"}</Alert></div>
-                ) : null}
-                {syncFeesMutation.isSuccess ? (
-                  <p className="mt-2 text-[12px] text-emerald-700">{syncFeesMutation.data.syncedCount} missing fee {syncFeesMutation.data.syncedCount === 1 ? "charge was" : "charges were"} applied.</p>
-                ) : null}
+                <div className="mt-6 flex items-center justify-between gap-3 text-[13px]">
+                  <span className="text-slate-500">Previous balance</span>
+                  <span className={cn("tnum font-medium", (previousBalanceQuery.data?.remaining ?? 0) > 0 ? "text-rose-600" : "text-slate-900")}>
+                    {formatCurrency(previousBalanceQuery.data?.remaining ?? 0)}
+                  </span>
+                </div>
+
 
                 {financeStatementQuery.data ? (
                   <>
@@ -748,7 +916,7 @@ export function StudentDetailPage() {
                         <dt className="text-slate-500">Concession</dt>
                         <dd className="tnum font-medium text-slate-900">
                           {formatCurrency(financeStatementQuery.data.dues.concessionAmount)}
-                          {selectedEnrollment.concessionFrequency ? (
+                          {financeStatementQuery.data.dues.concessionAmount > 0 && selectedEnrollment.concessionFrequency ? (
                             <span className="ml-2 text-[11px] text-slate-400">({concessionFrequencyLabel(selectedEnrollment.concessionFrequency)})</span>
                           ) : null}
                         </dd>
@@ -766,19 +934,29 @@ export function StudentDetailPage() {
                       <p className="mt-2 text-[13px] text-slate-500">No charges have been posted to this enrollment.</p>
                     ) : (
                       <div className="mt-2 overflow-x-auto">
-                        <Table>
-                          <THead><Th>Date</Th><Th>Fee</Th><Th>Reference</Th><Th className="text-right">Amount</Th></THead>
-                          <TBody>
-                            {financeStatementQuery.data.charges.map((charge) => (
-                              <tr key={charge.id}>
-                                <Td className="tnum">{formatDate(charge.chargeDate)}</Td>
-                                <Td>{charge.feeKindName}</Td>
-                                <Td><span className="font-mono text-[11px]">{charge.chargeReference}</span>{charge.remarks ? <p className="mt-0.5 max-w-64 truncate text-[11px] text-slate-500">{charge.remarks}</p> : null}</Td>
-                                <Td className="tnum text-right font-medium">{formatCurrency(charge.amount)}</Td>
-                              </tr>
-                            ))}
-                          </TBody>
-                        </Table>
+                          <Table>
+                            <THead><Th>Date</Th><Th>Fee</Th><Th>Reference</Th><Th className="text-right">Amount</Th></THead>
+                            <TBody>
+                              {financeStatementQuery.data.charges.map((charge) => {
+                                const feeKind = feeKindsQuery.data?.find((kind) => kind.id === charge.feeKindId)
+                                const isMonthly = /month/i.test(feeKind?.frequency ?? "")
+                                return (
+                                  <tr key={charge.id}>
+                                    <Td className="tnum">{formatDate(charge.chargeDate)}</Td>
+                                    <Td>{charge.feeKindName}</Td>
+                                    <Td className="flex flex-col gap-1">
+                                      <span className="font-medium text-slate-700">
+                                        {isMonthly
+                                          ? `${charge.feeKindName} charge for ${formatMonthYear(charge.chargeDate)}`
+                                          : `${charge.feeKindName} charge for ${selectedEnrollment?.academicYear}`}
+                                      </span>
+                                    </Td>
+                                    <Td className="tnum text-right font-medium">{formatCurrency(charge.amount)}</Td>
+                                  </tr>
+                                );
+                              })}
+                            </TBody>
+                          </Table>
                       </div>
                     )}
                   </>
@@ -793,6 +971,177 @@ export function StudentDetailPage() {
                 ) : null}
               </div>
             </Card>
+          )}
+        </div>
+      ) : null}
+
+      {tab === "notes" ? (
+        <div className="mt-4">
+          {notesQuery.isLoading ? (
+            <LoadingState label="Loading notes..." />
+          ) : notesQuery.error instanceof Error ? (
+            <Alert tone="error">{notesQuery.error.message}</Alert>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                  Notes ({notes.length})
+                </h3>
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  onClick={() => {
+                    setNoteDialogMode("create")
+                    setNoteDialogNoteId(null)
+                    setNoteDialogText("")
+                    setNoteError(null)
+                    setNoteDialogOpen(true)
+                  }}
+                >
+                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  Add note
+                </Button>
+              </div>
+              {noteError ? (
+                <Alert tone="error">{noteError}</Alert>
+              ) : null}
+              {notes.length === 0 ? (
+                <p className="text-[13px] text-slate-500">No notes yet. Add a note to keep track of anything about this student.</p>
+              ) : (
+                <Table>
+                  <THead>
+                    <Th>Date</Th>
+                    <Th>Note</Th>
+                    <Th className="w-48">Added by</Th>
+                    <Th className="w-32">
+                      <span className="sr-only">Actions</span>
+                    </Th>
+                  </THead>
+                  <TBody>
+                    {notes.map((note) => (
+                      <tr key={note.id} className="text-[13px]">
+                        <Td className="tnum text-slate-500">{formatDateTime(note.createdAt)}</Td>
+                        <Td className="whitespace-pre-wrap break-words">
+                          <span
+                            className="cursor-pointer hover:text-teal-800 underline-offset-4 hover:underline"
+                            onClick={() => {
+                              setNoteDialogMode("view")
+                              setNoteDialogNoteId(note.id)
+                              setNoteDialogText(note.note)
+                              setNoteError(null)
+                              setNoteDialogOpen(true)
+                            }}
+                          >
+                            {note.note}
+                          </span>
+                        </Td>
+                        <Td className="text-slate-600">{note.createdByName ?? "—"}</Td>
+                        <Td className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setNoteDialogMode("edit")
+                              setNoteDialogNoteId(note.id)
+                              setNoteDialogText(note.note)
+                              setNoteError(null)
+                              setNoteDialogOpen(true)
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDeleteNote(note.id)}
+                          >
+                            Delete
+                          </Button>
+                        </Td>
+                      </tr>
+                    ))}
+                  </TBody>
+                </Table>
+              )}
+              <Dialog open={noteDialogOpen} onOpenChange={(open: boolean) => setNoteDialogOpen(open)}>
+                <DialogPortal>
+                  <DialogBackdrop className="bg-slate-900/40" />
+                  <DialogViewport className="p-1 sm:p-3">
+                    <DialogPopup
+                      className="rounded-xl border border-slate-200 bg-white shadow-xl max-w-md w-full"
+                      style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)" }}
+                    >
+                      {noteDialogMode === "create" ? (
+                        <>
+                          <DialogHeader title="Add note" />
+                          <div className="px-5 py-4">
+                            <Textarea
+                              placeholder="Add a note..."
+                              value={noteDialogText}
+                              onChange={(event) => setNoteDialogText(event.target.value)}
+                              rows={4}
+                              className="w-full"
+                            />
+                          </div>
+                          <DialogFooter>
+                            <Button variant="outline" size="sm" onClick={() => setNoteDialogOpen(false)}>
+                              Cancel
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={!noteDialogText.trim()}
+                              onClick={handleAddNote}
+                            >
+                              Save
+                            </Button>
+                          </DialogFooter>
+                        </>
+                      ) : noteDialogMode === "view" ? (
+                        <>
+                          <DialogHeader title="Note" />
+                          <div className="px-5 py-4">
+                            <p className="whitespace-pre-wrap break-words text-slate-700">{noteDialogText}</p>
+                          </div>
+                          <DialogFooter>
+                            <Button variant="outline" size="sm" onClick={() => setNoteDialogOpen(false)}>
+                              Close
+                            </Button>
+                          </DialogFooter>
+                        </>
+                      ) : (
+                        <>
+                          <DialogHeader title="Edit note" />
+                          <div className="px-5 py-4">
+                            <Textarea
+                              placeholder="Edit note..."
+                              value={noteDialogText}
+                              onChange={(event) => setNoteDialogText(event.target.value)}
+                              rows={4}
+                              className="w-full"
+                            />
+                          </div>
+                          <DialogFooter>
+                            <Button variant="outline" size="sm" onClick={() => setNoteDialogOpen(false)}>
+                              Cancel
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={!noteDialogText.trim() || noteDialogNoteId == null}
+                              onClick={handleEditNote}
+                            >
+                              Save changes
+                            </Button>
+                          </DialogFooter>
+                        </>
+                      )}
+                    </DialogPopup>
+                  </DialogViewport>
+                </DialogPortal>
+              </Dialog>
+            </>
           )}
         </div>
       ) : null}

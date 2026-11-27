@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react"
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronDown, ChevronRight, Search, Calendar, Wallet, CreditCard, Receipt, MessageSquare, Minus, Tag, AlertTriangle, Users, Building2 } from "lucide-react"
+import { ChevronDown, ChevronRight, Search, Calendar, Wallet, CreditCard, Receipt, MessageSquare, Minus, Tag, AlertTriangle, Users, Building2, Pencil } from "lucide-react"
+import { useNavigate } from "react-router-dom"
 import { PageHeader } from "@/components/layout/AppShell"
 import { Alert, EmptyState, LoadingState } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -8,9 +9,12 @@ import { Card } from "@/components/ui/card"
 import { DateInput, Field, Input, Select } from "@/components/ui/input"
 import { Register, RegisterCell } from "@/components/ui/register"
 import { Table, TBody, Td, Th, THead } from "@/components/ui/table"
+import { cn } from "@/lib/utils"
 import {
   createPayment,
   getFinanceStatement,
+  getPreviousBalance,
+  payTowardPreviousBalance,
   getStudentEnrollments,
   listYears,
   searchStudents,
@@ -29,6 +33,7 @@ type StudentSearch = {
 
 export function FinancePage({ statementOnly = false }: { statementOnly?: boolean }) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [studentName, setStudentName] = useState("")
   const [admissionNumber, setAdmissionNumber] = useState("")
   const [fatherName, setFatherName] = useState("")
@@ -46,6 +51,7 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
   const [concessionReason, setConcessionReason] = useState("")
   const [expandedFeeKindKey, setExpandedFeeKindKey] = useState<string | null>(null)
   const [expandedEnrollmentIds, setExpandedEnrollmentIds] = useState<Set<number> | null>(null)
+  const [paymentTarget, setPaymentTarget] = useState<"enrollment" | "previous-balance">("enrollment")
 
   const yearsQuery = useQuery({ queryKey: ["years"], queryFn: listYears })
   const studentsQuery = useQuery({
@@ -56,6 +62,11 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
   const enrollmentsQuery = useQuery({
     queryKey: ["student-enrollments", selectedStudentId],
     queryFn: () => getStudentEnrollments(selectedStudentId ?? 0),
+    enabled: selectedStudentId !== null,
+  })
+  const previousBalanceQuery = useQuery({
+    queryKey: ["previous-balance", selectedStudentId],
+    queryFn: () => getPreviousBalance(selectedStudentId ?? 0),
     enabled: selectedStudentId !== null,
   })
   const enrollments = enrollmentsQuery.data ?? []
@@ -71,8 +82,17 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
   })
 
   const paymentMutation = useMutation({
-    mutationFn: () =>
-      createPayment({
+    mutationFn: () => {
+      if (paymentTarget === "previous-balance") {
+        return payTowardPreviousBalance(selectedStudentId!, {
+          amount: Number(amount),
+          paidOn,
+          receiptNumber: receiptNumber || undefined,
+          paymentMode,
+          remarks: remarks || undefined,
+        })
+      }
+      return createPayment({
         enrollmentId: Number(enrollmentId),
         feeKindId: Number(feeKindId),
         amount: Number(amount),
@@ -82,7 +102,8 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
         remarks: remarks || undefined,
         concessionAmount: concessionAmount ? Number(concessionAmount) : undefined,
         concessionReason: concessionReason || undefined,
-      }),
+      })
+    },
     onSuccess: () => {
       setFeeKindId("")
       setAmount("")
@@ -90,8 +111,10 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
       setRemarks("")
       setConcessionAmount("")
       setConcessionReason("")
-      void queryClient.invalidateQueries({ queryKey: ["statement", Number(enrollmentId)] })
+      void queryClient.invalidateQueries({ queryKey: ["statement"] })
+      void queryClient.invalidateQueries({ queryKey: ["previous-balance", selectedStudentId] })
       void queryClient.invalidateQueries({ queryKey: ["finance-dashboard"] })
+      void queryClient.invalidateQueries({ queryKey: ["finance-dashboard-breakdown"] })
     },
   })
 
@@ -114,6 +137,9 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
     }),
     { totalCharges: 0, totalPayments: 0, concessionAmount: 0, outstandingDues: 0 },
   )
+  const previousBalance = previousBalanceQuery.data
+  const previousBalanceRemaining = previousBalance?.remaining ?? 0
+  const previousBalanceAmountDue = aggregateDues.outstandingDues + previousBalanceRemaining
 
   const currentYear = (yearsQuery.data ?? []).find((year) => asBool(year.isCurrent, year.current))
   const defaultEnrollment = enrollments.find(
@@ -152,6 +178,11 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
     : undefined
 
   const isAdvance = statement?.dues.outstandingDues === 0 || !selectedFeeDue
+
+  const payingPreviousBalance = paymentTarget === "previous-balance" && previousBalance?.remaining && previousBalance.remaining > 0
+  const previousBalanceLimit = payingPreviousBalance ? previousBalance.remaining : undefined
+  const activePaymentLimit = payingPreviousBalance ? previousBalanceLimit : selectedFeePaymentLimit
+  const activePaymentDue = payingPreviousBalance ? `Previous balance remaining: ${formatCurrency(previousBalance!.remaining)}` : (selectedFeeDue ? `${selectedFeeDue.feeKindName} · Due ${formatCurrency(Math.min(selectedFeeDue.balance, statement?.dues.outstandingDues ?? 0))}` : "")
 
   return (
     <div>
@@ -322,8 +353,39 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
                 <RegisterCell label="Total charges" value={formatMoney(aggregateDues.totalCharges)} hint="All fee charges across enrollments" />
                 <RegisterCell label="Total payments" value={formatMoney(aggregateDues.totalPayments)} hint="All payments received across enrollments" />
                 <RegisterCell label="Concession" value={formatMoney(aggregateDues.concessionAmount)} hint="Concessions applied across enrollments" />
-                <RegisterCell label="Amount due" value={formatMoney(aggregateDues.outstandingDues)} hint="Still unpaid across all enrollments" />
+                <RegisterCell label="Amount due" value={formatMoney(previousBalanceAmountDue)} hint="Enrollment dues plus carried previous balance" />
               </Register>
+              {(previousBalance && previousBalance.amount > 0) && (
+                <div className="mt-3 rounded-lg bg-amber-50 border border-amber-100 px-4 py-3 text-[12px]">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <span className="font-medium text-slate-800">Carried previous balance</span>
+                      <Button variant="outline" size="sm" onClick={() => navigate("/finance/previous-balance")}>
+                        <Pencil className="mr-1 h-3.5 w-3.5" /> Manage in Previous balance
+                      </Button>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[10px] text-slate-500">Remaining</div>
+                      <div className={cn("tnum font-medium", previousBalanceRemaining > 0 ? "text-rose-600" : "text-emerald-600")}>
+                        {formatCurrency(previousBalanceRemaining)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Amount set</span>
+                      <span className="tnum text-slate-900">{formatCurrency(previousBalance.amount)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Paid toward balance</span>
+                      <span className="tnum text-slate-900">{formatCurrency(previousBalance.paid)}</span>
+                    </div>
+                  </div>
+                  {previousBalanceRemaining > 0 && (
+                    <p className="mt-1 text-xs text-amber-600">This carried balance is added to the amount due above.</p>
+                  )}
+                </div>
+              )}
             </div>
             <p className="mt-3 text-xs text-slate-500">Totals include every enrollment listed below, including dues from previous academic years.</p>
           </Card>
@@ -462,7 +524,11 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
                 <h3 className="text-lg font-semibold text-slate-900">Record payment</h3>
               </div>
                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium ${isAdvance ? "bg-amber-50 text-amber-800 border border-amber-200" : "bg-teal-50 text-teal-800 border border-teal-200"}`}>
-                  {isAdvance ? (
+                  {payingPreviousBalance ? (
+                    <>
+                      <CreditCard className="h-3.5 w-3.5" /> Settle carried balance
+                    </>
+                  ) : isAdvance ? (
                     <>
                       <AlertTriangle className="h-3.5 w-3.5" /> Advance payment
                     </>
@@ -474,26 +540,69 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
                 </span>
               </div>
               <form className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" onSubmit={(event) => { event.preventDefault(); paymentMutation.mutate() }}>
-                <Field label="For enrollment" icon={<Building2 className="h-4 w-4" />} className="xl:col-span-4">
-                  <span className="block text-[13px] font-semibold text-slate-900">{classTitle(statement.enrollment.grade, statement.enrollment.section)}</span>
-                  <span className="block text-[11px] text-slate-500">{statement.enrollment.academicYearName} · {statement.enrollment.status}</span>
+                <Field label="Payment target" icon={<Building2 className="h-4 w-4" />} className="xl:col-span-4">
+                  <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentTarget("enrollment")}
+                      className={`inline-flex items-center justify-between w-full rounded-xl border px-3 py-2 text-left transition ${paymentTarget === "enrollment" ? "border-teal-400 bg-teal-50 text-teal-950" : "border-slate-200 hover:border-teal-300 hover:bg-teal-50/60"}`}
+                    >
+                      <div>
+                        <span className="block text-sm font-medium">Enrollment fee</span>
+                        <span className="mt-0.5 block text-xs text-slate-600">{classTitle(statement.enrollment.grade, statement.enrollment.section)} · {statement.enrollment.academicYearName}</span>
+                      </div>
+                      {paymentTarget === "enrollment" ? <ChevronRight className="h-3 w-3 shrink-0" /> : null}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!previousBalance?.remaining || previousBalance.remaining <= 0}
+                      onClick={() => setPaymentTarget("previous-balance")}
+                      className={`inline-flex items-center justify-between w-full rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${paymentTarget === "previous-balance" ? "border-amber-400 bg-amber-50 text-amber-950" : "border-slate-200 hover:border-amber-300 hover:bg-amber-50/60"}`}
+                    >
+                      <div>
+                        <span className="block text-sm font-medium">Previous balance</span>
+                        <span className="mt-0.5 block text-xs text-slate-600">Carried from manual records · Remaining {formatCurrency(previousBalance?.remaining ?? 0)}</span>
+                      </div>
+                      {paymentTarget === "previous-balance" ? <ChevronRight className="h-3 w-3 shrink-0" /> : null}
+                    </button>
+                  </div>
                 </Field>
-                <Field label="Fee type" icon={<Tag className="h-4 w-4" />}>
-                  <Select value={feeKindId} onChange={(event) => setFeeKindId(event.target.value)} required>
-                    <option value="">Select fee</option>
-                    {payableFeeKinds.map((fee) => (
-                      <option key={fee.feeKindId} value={fee.feeKindId}>
-                        {fee.feeKindName} · Due {formatCurrency(Math.min(fee.balance, statement.dues.outstandingDues))}
-                      </option>
-                    ))}
-                  </Select>
-                  {payableFeeKinds.length === 0 ? <p className="mt-1 text-xs text-slate-500">No fee types are available to pay for this enrollment.</p> : null}
-                </Field>
-                <Field label="Amount to pay (₹)" icon={<Wallet className="h-4 w-4" />}>
-                  <Input type="number" min="0.01" max={selectedFeePaymentLimit} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={!selectedFeeDue} />
-                  {selectedFeePaymentLimit ? <p className="mt-1 text-xs text-slate-500">Payable for this fee: {formatCurrency(selectedFeePaymentLimit)}</p> : null}
-                  {isAdvance ? <p className="mt-1 text-xs text-slate-500">Enter any amount to record an advance payment.</p> : null}
-                </Field>
+                {paymentTarget === "enrollment" ? (
+                  <>
+                    <Field label="Fee type" icon={<Tag className="h-4 w-4" />}>
+                      <Select value={feeKindId} onChange={(event) => setFeeKindId(event.target.value)} required>
+                        <option value="">Select fee</option>
+                        {payableFeeKinds.map((fee) => (
+                          <option key={fee.feeKindId} value={fee.feeKindId}>
+                            {fee.feeKindName} · Due {formatCurrency(Math.min(fee.balance, statement.dues.outstandingDues))}
+                          </option>
+                        ))}
+                      </Select>
+                      {payableFeeKinds.length === 0 ? <p className="mt-1 text-xs text-slate-500">No fee types are available to pay for this enrollment.</p> : null}
+                    </Field>
+                    <Field label="Amount to pay (₹)" icon={<Wallet className="h-4 w-4" />}>
+                      <Input type="number" min="0.01" max={selectedFeePaymentLimit} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={!selectedFeeDue} />
+                      {selectedFeePaymentLimit ? <p className="mt-1 text-xs text-slate-500">Payable for this fee: {formatCurrency(selectedFeePaymentLimit)}</p> : null}
+                      {isAdvance ? <p className="mt-1 text-xs text-slate-500">Enter any amount to record an advance payment.</p> : null}
+                    </Field>
+                  </>
+                ) : (
+                  <>
+                    <Field label="Previous balance due" icon={<Wallet className="h-4 w-4" />} className="xl:col-span-4">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-medium text-slate-900">Remaining carried balance</span>
+                        <span className={cn("tnum font-semibold", previousBalanceRemaining > 0 ? "text-rose-600" : "text-emerald-600")}>
+                          {formatCurrency(previousBalance?.remaining ?? 0)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">Payment will be recorded against this student’s previous balance.</p>
+                    </Field>
+                    <Field label="Amount to pay (₹)" icon={<Wallet className="h-4 w-4" />}>
+                      <Input type="number" min="0.01" max={previousBalanceLimit} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={!payingPreviousBalance} />
+                      {previousBalanceLimit ? <p className="mt-1 text-xs text-slate-500">Payable toward previous balance: {formatCurrency(previousBalanceLimit)}</p> : null}
+                    </Field>
+                  </>
+                )}
                 <Field label="Date paid" icon={<Calendar className="h-4 w-4" />}>
                   <DateInput value={paidOn} onChange={setPaidOn} required />
                 </Field>
@@ -517,7 +626,8 @@ export function FinancePage({ statementOnly = false }: { statementOnly?: boolean
                 <div className="col-span-full">
                   {paymentMutation.error instanceof Error ? <Alert tone="error">{paymentMutation.error.message}</Alert> : null}
                   {paymentMutation.isSuccess ? <Alert tone="success">Payment recorded.</Alert> : null}
-                  <Button type="submit" className="mt-3 w-auto" disabled={paymentMutation.isPending || !selectedFeePaymentLimit || !amount || Number(amount) > selectedFeePaymentLimit}>{paymentMutation.isPending ? "Saving..." : "Save payment"}</Button>
+                  <Button type="submit" className="mt-3 w-auto" disabled={paymentMutation.isPending || !activePaymentLimit || !amount || Number(amount) > activePaymentLimit}>{paymentMutation.isPending ? "Saving..." : "Save payment"}</Button>
+                  <p className="mt-1 text-xs text-slate-500">{activePaymentDue}</p>
                 </div>
               </form>
             </Card>
@@ -589,7 +699,6 @@ function FeeKindDuesTable({
                                 <span className="tnum font-medium text-slate-800">{formatCurrency(summary.total)}</span>
                               </div>
                             ))}
-                            <p className="pt-1 text-xs text-slate-500">Payments are summarized by fee type; they are not allocated to individual months.</p>
                           </div>
                         ) : <p className="text-sm text-slate-500">No charges have been applied for this fee type.</p>}
                       </Td>

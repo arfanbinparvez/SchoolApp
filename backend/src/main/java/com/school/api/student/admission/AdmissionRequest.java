@@ -16,8 +16,11 @@ public record AdmissionRequest(
         StudentCreateRequest newStudent,
 
         // For an already existing student (internal movement)
-        @Positive
-        Integer movementStudentId,
+        String movementAdmissionNumber,
+
+        String movementType,
+
+        String movementNote,
 
         @NotNull
         @Positive

@@ -34,6 +34,7 @@ export type FinanceDashboardSummary = {
   totalConcessions: number
   outstandingDues: number
   collectionRate: number
+  previousBalanceOutstanding: number
 }
 
 export type FinanceDashboardBreakdown = {
@@ -47,6 +48,7 @@ export type FinanceDashboardBreakdown = {
     grade: string
     section: string | null
     academicYearName: string
+    status: string
     amount: number
   }>
 }
@@ -328,6 +330,11 @@ export type FinanceStatement = {
       balance: number
     }>
   }
+  previousBalance?: {
+    amount: number
+    paid: number
+    remaining: number
+  }
 }
 
 export type ReportSummary = {
@@ -363,11 +370,13 @@ export type AuditEntry = {
   id: number
   occurredAt: string
   userId: number | null
+  userName: string | null
   action: string
   tableName: string
   rowId: number
   oldValues: string | null
   newValues: string | null
+  recordLabel?: string | null
 }
 
 export type BackupResponse = {
@@ -532,12 +541,21 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
   return request("/api/dashboard")
 }
 
-export async function getFinanceDashboardSummary(): Promise<FinanceDashboardSummary> {
-  return request("/api/finance/dashboard-summary")
+export async function getFinanceDashboardSummary(
+  academicYearId?: number,
+): Promise<FinanceDashboardSummary> {
+  return request("/api/finance/dashboard-summary", {
+    query: { academicYearId },
+  })
 }
 
-export async function getFinanceDashboardBreakdown(metric: string): Promise<FinanceDashboardBreakdown> {
-  return request<FinanceDashboardBreakdown>("/api/finance/dashboard-breakdown", { query: { metric } })
+export async function getFinanceDashboardBreakdown(
+  metric: string,
+  academicYearId?: number,
+): Promise<FinanceDashboardBreakdown> {
+  return request<FinanceDashboardBreakdown>("/api/finance/dashboard-breakdown", {
+    query: { metric, academicYearId },
+  })
 }
 
 export async function setupAccount(payload: { username: string; password: string; fullName: string }) {
@@ -582,7 +600,10 @@ export async function searchStudents(query: {
   admissionNumber?: string
   classId?: number
   yearId?: number
+  grade?: string
+  section?: string
   limit?: number
+  offset?: number
   includeDiscontinued?: boolean
 }) {
   return request<StudentListItem[]>("/api/students", { query })
@@ -643,7 +664,7 @@ export async function updateFamily(
   return request<void>(`/api/families/${id}`, { method: "PUT", body: payload })
 }
 
-export async function listClasses(yearId: number) {
+export async function listClasses(yearId?: number) {
   return request<SchoolClass[]>("/api/classes", { query: { yearId } })
 }
 
@@ -781,6 +802,51 @@ export async function getStudentEnrollments(studentId: number) {
   return request<EnrollmentView[]>(`/api/students/${studentId}/enrollments`)
 }
 
+export type MovementView = {
+  id: number
+  movementDate: string
+  movementType: string | null
+  reason: string
+  fromClassId: number
+  toClassId: number
+  fromRollNumber: number
+  toRollNumber: number
+  fromGrade: string
+  fromSection: string | null
+  toGrade: string
+  toSection: string | null
+}
+
+export async function getStudentMovements(studentId: number) {
+  return request<MovementView[]>(`/api/students/${studentId}/movements`)
+}
+
+export type StudentNote = {
+  id: number
+  studentId: number
+  note: string
+  createdBy: number | null
+  createdByName: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export async function getStudentNotes(studentId: number) {
+  return request<StudentNote[]>(`/api/students/${studentId}/notes`)
+}
+
+export async function createStudentNote(studentId: number, note: string) {
+  return request<StudentNote>(`/api/students/${studentId}/notes`, { method: "POST", body: { note } })
+}
+
+export async function updateStudentNote(studentId: number, noteId: number, note: string) {
+  return request<StudentNote>(`/api/students/${studentId}/notes/${noteId}`, { method: "PUT", body: { note } })
+}
+
+export async function deleteStudentNote(studentId: number, noteId: number) {
+  return request<void>(`/api/students/${studentId}/notes/${noteId}`, { method: "DELETE" })
+}
+
 export async function createEnrollment(payload: {
   studentId: number
   classId: number
@@ -825,7 +891,21 @@ export async function getDiscontinuation(enrollmentId: number) {
   )
 }
 
-export async function listAllDiscontinued(duesCleared?: boolean) {
+export async function listAllDiscontinued({
+  q,
+  classId,
+  yearId,
+  duesStatus,
+  limit,
+  offset,
+}: {
+  q?: string
+  classId?: number
+  yearId?: number
+  duesStatus?: string
+  limit?: number
+  offset?: number
+}) {
   return request<Array<{
     id: number
     enrollmentId: number
@@ -843,7 +923,7 @@ export async function listAllDiscontinued(duesCleared?: boolean) {
     duesAmount: number | string
     duesStatus: string
     createdAt: string
-  }>>(`/api/discontinued`, { query: { duesCleared } })
+  }>>(`/api/discontinued`, { query: { q, classId, yearId, duesStatus, limit, offset } })
 }
 
 export async function admitStudent(payload: Record<string, unknown>) {
@@ -1027,8 +1107,86 @@ export async function syncClassFees(classId: number, academicYearId: number) {
   )
 }
 
-export async function getFinanceStatement(enrollmentId: number) {
-  return request<FinanceStatement>(`/api/finance/enrollments/${enrollmentId}/statement`)
+export async function getFinanceStatement(enrollmentId: number, asOfDate?: string) {
+  return request<FinanceStatement>(`/api/finance/enrollments/${enrollmentId}/statement`, {
+    query: { asOfDate },
+  })
+}
+
+export type PreviousBalance = {
+  studentId: number
+  amount: number
+  paid: number
+  remaining: number
+}
+
+export async function getPreviousBalance(studentId: number) {
+  return request<PreviousBalance>(`/api/finance/students/${studentId}/previous-balance`)
+}
+
+export async function savePreviousBalance(
+  studentId: number,
+  payload: { amount: number; remarks?: string },
+) {
+  return request<PreviousBalance>(`/api/finance/students/${studentId}/previous-balance`, {
+    method: "POST",
+    body: payload,
+  })
+}
+
+export type PreviousBalanceRow = {
+  studentId: number
+  studentName: string
+  admissionNumber: string
+  amount: number
+  paid: number
+  remaining: number
+  remarks: string | null
+}
+
+export async function listPreviousBalances(query?: string) {
+  return request<PreviousBalanceRow[]>("/api/finance/students/previous-balances", {
+    query: query ? { q: query } : undefined,
+  })
+}
+
+export async function savePreviousBalancesBulk(payload: {
+  entries: Array<{ studentId: number; amount: number }>
+  remarks?: string
+}) {
+  return request<{ saved: number }>("/api/finance/students/previous-balances/bulk", {
+    method: "POST",
+    body: payload,
+  })
+}
+
+export async function deletePreviousBalance(studentId: number) {
+  return request<void>(`/api/finance/students/${studentId}/previous-balance`, {
+    method: "DELETE",
+  })
+}
+
+export type PayPreviousBalanceResult = {
+  enrollmentId: number
+  feeKindId: number
+  amount: number
+  remaining: number
+}
+
+export async function payTowardPreviousBalance(
+  studentId: number,
+  payload: {
+    amount: number
+    paidOn: string
+    receiptNumber?: string
+    paymentMode: string
+    remarks?: string
+  },
+) {
+  return request<PayPreviousBalanceResult>(`/api/finance/students/${studentId}/pay-previous-balance`, {
+    method: "POST",
+    body: payload,
+  })
 }
 
 export async function createPayment(payload: {
@@ -1053,18 +1211,157 @@ export async function listRoles() {
   return request<Role[]>("/api/roles")
 }
 
+export async function createRole(payload: { name: string }) {
+  return request<Role>("/api/roles", { method: "POST", body: payload })
+}
+
 export async function getRole(id: number) {
   return request<RoleDetail>(`/api/roles/${id}`)
+}
+
+export async function updateRole(id: number, payload: { name: string }) {
+  return request<Role>(`/api/roles/${id}`, { method: "PUT", body: payload })
+}
+
+export async function updateRolePermissions(id: number, permissionIds: number[]) {
+  return request<RoleDetail>(`/api/roles/${id}/permissions`, {
+    method: "PUT",
+    body: { permissionIds },
+  })
+}
+
+export async function deleteRole(id: number) {
+  return request<void>(`/api/roles/${id}`, { method: "DELETE" })
 }
 
 export async function listPermissions() {
   return request<Permission[]>("/api/permissions")
 }
 
-export async function listAudit(query?: { limit?: number; action?: string; tableName?: string }) {
+export type UserAccount = {
+  id: number
+  username: string
+  fullName: string
+  roleId: number
+  roleName: string
+  active: boolean
+}
+
+export async function listUsers() {
+  return request<UserAccount[]>("/api/users")
+}
+
+export async function createUser(payload: {
+  username: string
+  password: string
+  fullName: string
+  roleId: number
+  active?: boolean
+}) {
+  return request<UserAccount>("/api/users", { method: "POST", body: payload })
+}
+
+export async function updateUser(
+  id: number,
+  payload: { fullName: string; roleId: number; active: boolean; password?: string },
+) {
+  return request<UserAccount>(`/api/users/${id}`, { method: "PUT", body: payload })
+}
+
+export async function deleteUser(id: number) {
+  return request<void>(`/api/users/${id}`, { method: "DELETE" })
+}
+
+export async function listAudit(query?: { limit?: number; offset?: number; action?: string; tableName?: string }) {
   return request<AuditEntry[]>("/api/audit", { query })
 }
 
-export async function createBackup() {
-  return request<BackupResponse>("/api/backup", { method: "POST" })
+export async function createBackup(passphrase?: string) {
+  return request<BackupResponse>("/api/backup", {
+    method: "POST",
+    body: passphrase ? { passphrase } : {},
+  })
+}
+
+export async function getLatestBackup() {
+  return request<{ createdAt: string | null }>("/api/backup/latest")
+}
+
+export type SchoolProfile = {
+  id: number | null
+  schoolName: string
+  schoolCode: string
+  address: string
+  phone: string
+  email: string
+  backupDirectory: string
+  autoBackupTime: string
+  updatedAt: string | null
+}
+
+export type SchoolProfilePayload = {
+  schoolName: string
+  schoolCode?: string
+  address?: string
+  phone?: string
+  email?: string
+  backupDirectory?: string
+  autoBackupTime?: string
+}
+
+export async function getSchoolProfile() {
+  return request<SchoolProfile>("/api/school-profile")
+}
+
+export async function saveSchoolProfile(payload: SchoolProfilePayload) {
+  return request<SchoolProfile>("/api/school-profile", { method: "PUT", body: payload })
+}
+
+export type DirectoryListing = {
+  current: string
+  parent: string | null
+  directories: Array<{ name: string; path: string }>
+  files: Array<{ name: string; path: string }>
+}
+
+export async function browseDirectories(path?: string, includeFiles = false) {
+  return request<DirectoryListing>("/api/school-profile/browse-directories", {
+    query: { path, includeFiles },
+  })
+}
+
+export type PickedPath = { path: string | null }
+
+export async function pickBackupDirectoryNative() {
+  return request<PickedPath>("/api/school-profile/pick-directory", { method: "POST" })
+}
+
+export async function pickBackupFileNative() {
+  return request<PickedPath>("/api/pick-file", { method: "POST" })
+}
+
+export type BackupRestoreResponse = {
+  success: boolean
+  backupFile: string
+  status: string
+  message: string
+  targetDatabase: string
+}
+
+export async function restoreBackup(payload: { backupFile: string; passphrase?: string; confirm: boolean }) {
+  return request<BackupRestoreResponse>("/api/restore", {
+    method: "POST",
+    body: payload,
+  })
+}
+
+declare global {
+  interface Window {
+    desktop?: {
+      pickBackupFolder?: () => Promise<string | null>
+      pickBackupFile?: () => Promise<string | null>
+      onExitBackupPrompt?: (cb: () => void) => () => void
+      exitBackupDone?: () => void
+    }
+  }
 }

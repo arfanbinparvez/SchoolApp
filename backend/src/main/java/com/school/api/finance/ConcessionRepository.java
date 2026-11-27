@@ -36,7 +36,8 @@ public class ConcessionRepository {
                 FROM enrollment e
                 JOIN student s ON s.id = e.student_id
                 JOIN academic_year ay ON ay.id = e.academic_year_id
-                WHERE e.concession_amount > 0
+                WHERE e.status = 'ACTIVE'
+                  AND e.concession_amount > 0
                 """;
 
         StringBuilder sb = new StringBuilder(sql);

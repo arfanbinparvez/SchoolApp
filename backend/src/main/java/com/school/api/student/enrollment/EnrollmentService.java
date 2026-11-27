@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -115,24 +116,51 @@ public class EnrollmentService {
 
         EnrollmentView existing = getEnrollment(enrollmentId);
 
-        Integer classId = repository.findClassId(enrollmentId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Enrollment not found"
-                ));
+        Integer existingClassId = existing.classId();
+        Integer existingYearId = existing.academicYearId();
 
-        Integer yearId = repository.findYearId(enrollmentId)
-                .orElseThrow(() -> new ResponseStatusException(
+        Integer targetClassId = request.classId() != null ? request.classId() : existingClassId;
+        Integer targetYearId = request.academicYearId() != null ? request.academicYearId() : existingYearId;
+
+        boolean classChanged = request.classId() != null && !request.classId().equals(existingClassId);
+        boolean yearChanged = request.academicYearId() != null && !request.academicYearId().equals(existingYearId);
+
+        if (classChanged || yearChanged) {
+            if (!repository.academicYearExists(targetYearId)) {
+                throw new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "Enrollment not found"
-                ));
+                        "Academic year not found"
+                );
+            }
+
+            if (!repository.classExists(targetClassId, targetYearId)) {
+                throw new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Active class not found in the selected academic year"
+                );
+            }
+        }
+
+        if (request.rollNumber() == null) {
+            request = new EnrollmentUpdate(
+                    repository.nextRollNumber(targetClassId, targetYearId),
+                    request.concessionAmount(),
+                    request.concessionReason(),
+                    request.concessionFrequency(),
+                    request.classId(),
+                    request.academicYearId(),
+                    request.movementType(),
+                    request.movementNote()
+            );
+        }
 
         if (repository.rollNumberExists(
-                classId,
-                yearId,
+                targetClassId,
+                targetYearId,
                 request.rollNumber()
         )) {
-            if (!existing.rollNumber().equals(request.rollNumber())) {
+            boolean unchanged = !classChanged && !yearChanged && existing.rollNumber().equals(request.rollNumber());
+            if (!unchanged) {
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
                         "Roll number already exists in this class and academic year"
@@ -141,12 +169,30 @@ public class EnrollmentService {
         }
 
         repository.update(enrollmentId, request);
+
+        if (classChanged && request.movementType() != null) {
+            String movementNote = request.movementNote() != null
+                    ? request.movementNote()
+                    : "";
+            repository.insertMovement(
+                    enrollmentId,
+                    targetYearId,
+                    existingClassId,
+                    targetClassId,
+                    existing.rollNumber(),
+                    request.rollNumber(),
+                    LocalDate.now(),
+                    request.movementType(),
+                    movementNote
+            );
+        }
+
         auditService.record(
                 "UPDATE",
                 "enrollment",
                 enrollmentId,
-                "{\"roll_number\":" + existing.rollNumber() + ",\"class_id\":" + existing.classId() + ",\"concession_amount\":" + existing.concessionAmount() + ",\"concession_reason\":\"" + (existing.concessionReason() == null ? "" : existing.concessionReason()) + "\",\"concession_frequency\":\"" + (existing.concessionFrequency() == null ? "" : existing.concessionFrequency()) + "\"}",
-                "{\"roll_number\":" + request.rollNumber() + ",\"class_id\":" + classId + ",\"concession_amount\":" + request.concessionAmount() + ",\"concession_reason\":\"" + (request.concessionReason() == null ? "" : request.concessionReason()) + "\",\"concession_frequency\":\"" + (request.concessionFrequency() == null ? "" : request.concessionFrequency()) + "\"}"
+                "{\"roll_number\":" + existing.rollNumber() + ",\"class_id\":" + existingClassId + ",\"academic_year_id\":" + existingYearId + ",\"concession_amount\":" + existing.concessionAmount() + ",\"concession_reason\":\"" + (existing.concessionReason() == null ? "" : existing.concessionReason()) + "\",\"concession_frequency\":\"" + (existing.concessionFrequency() == null ? "" : existing.concessionFrequency()) + "\"}",
+                "{\"roll_number\":" + request.rollNumber() + ",\"class_id\":" + targetClassId + ",\"academic_year_id\":" + targetYearId + ",\"concession_amount\":" + request.concessionAmount() + ",\"concession_reason\":\"" + (request.concessionReason() == null ? "" : request.concessionReason()) + "\",\"concession_frequency\":\"" + (request.concessionFrequency() == null ? "" : request.concessionFrequency()) + "\"}"
         );
 
         return getEnrollment(enrollmentId);
@@ -161,6 +207,10 @@ public class EnrollmentService {
                 ));
     }
 
+    public Integer findEnrollmentId(Integer studentId, Integer yearId) {
+        return repository.findEnrollmentId(studentId, yearId);
+    }
+
     public List<EnrollmentView> getStudentEnrollments(Integer studentId) {
 
         if (!repository.studentExists(studentId)) {
@@ -173,6 +223,11 @@ public class EnrollmentService {
         return repository.findByStudent(studentId);
     }
 
+    public List<EnrollmentRepository.MovementView> getMovements(Integer studentId) {
+
+        return repository.findMovementsByStudent(studentId);
+    }
+
     public List<RosterRow> getRoster(
             Integer classId,
             Integer yearId
@@ -180,7 +235,7 @@ public class EnrollmentService {
 
         requireRosterScope(classId, yearId);
 
-        return repository.findRoster(classId, yearId);
+        return repository.findRosterWithDetails(classId, yearId);
     }
 
     public Integer getNextRollNumber(Integer classId, Integer yearId) {

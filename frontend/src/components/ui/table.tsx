@@ -17,7 +17,7 @@ export function Table({
   footer?: ReactNode
 }) {
   return (
-    <div className={cn("overflow-hidden rounded-xl border border-slate-200 bg-white", className)}>
+    <div className={cn("overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.06)]", className)}>
       <div className="scrollbar-slim overflow-x-auto">
         <table className={cn("w-full min-w-full text-left text-[13px]", tableClassName)}>{children}</table>
       </div>
@@ -28,7 +28,7 @@ export function Table({
 
 export function THead({ children }: { children: ReactNode }) {
   return (
-    <thead className="bg-slate-50">
+    <thead className="bg-gradient-to-b from-slate-50 to-slate-50/60">
       <tr className="border-b border-slate-200">{children}</tr>
     </thead>
   )

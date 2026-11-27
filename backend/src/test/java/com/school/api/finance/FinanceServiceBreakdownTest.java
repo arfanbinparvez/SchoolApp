@@ -23,8 +23,8 @@ class FinanceServiceBreakdownTest {
     @Test
     void findDashboardBreakdown_returnsLabelTotalAndItemsForPayments() {
         when(repository.findDashboardBreakdown("payments")).thenReturn(List.of(
-                new FinanceResponse.DashboardLineItem(1L, "Ada", "ADM-1", "9", "A", "2025-26", new BigDecimal("6000.00")),
-                new FinanceResponse.DashboardLineItem(2L, "Ben", "ADM-2", "9", "B", "2025-26", new BigDecimal("5000.00"))
+                new FinanceResponse.DashboardLineItem(1L, "Ada", "ADM-1", "9", "A", "2025-26", null, new BigDecimal("6000.00")),
+                new FinanceResponse.DashboardLineItem(2L, "Ben", "ADM-2", "9", "B", "2025-26", null, new BigDecimal("5000.00"))
         ));
 
         FinanceService service = new FinanceService(null, null, null, repository);

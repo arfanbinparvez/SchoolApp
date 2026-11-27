@@ -18,7 +18,15 @@ public record EnrollmentUpdate(
 
         String concessionReason,
 
-        String concessionFrequency
+        String concessionFrequency,
+
+        Integer classId,
+
+        Integer academicYearId,
+
+        String movementType,
+
+        String movementNote
 
 ) {}
 

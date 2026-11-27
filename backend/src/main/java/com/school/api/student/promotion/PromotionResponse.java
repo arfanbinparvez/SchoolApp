@@ -18,7 +18,7 @@ public record PromotionResponse(
         int manualAssignmentRequired,
         int alreadyEnrolled,
 
-        int feeStructuresCopied,
+        boolean remindToDefineClassStructures,
 
         boolean readyToConfirm,
         List<StudentDecision> students

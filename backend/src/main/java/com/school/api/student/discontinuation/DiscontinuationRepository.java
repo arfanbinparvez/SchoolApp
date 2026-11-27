@@ -273,9 +273,15 @@ public class DiscontinuationRepository {
                 .optional();
     }
 
-    // List all discontinued enrollments with student/class/dues info
+    // List discontinued enrollments with student/class/dues info and optional filters + pagination.
+    // duesStatus filters on the actual outstanding-balance status (s.dues_status), not the exit checkbox.
     public List<DiscontinuationListItem> listAllDiscontinued(
-            Boolean duesCleared) {
+            String q,
+            Long classId,
+            Long yearId,
+            String duesStatus,
+            int limit,
+            int offset) {
 
         StringBuilder sql = new StringBuilder("""
                 SELECT
@@ -306,12 +312,32 @@ public class DiscontinuationRepository {
                 """);
 
         java.util.Map<String, Object> params = new java.util.HashMap<>();
-        if (duesCleared != null) {
-            sql.append(" AND d.dues_cleared = :duesCleared");
-            params.put("duesCleared", duesCleared);
+        if (duesStatus != null && !duesStatus.isBlank()) {
+            if ("CLEARED".equalsIgnoreCase(duesStatus.trim())) {
+                sql.append(" AND s.dues_status = 'CLEARED'");
+            } else if ("PENDING".equalsIgnoreCase(duesStatus.trim())) {
+                sql.append(" AND s.dues_status = 'PENDING'");
+            }
         }
 
-        sql.append(" ORDER BY d.created_at DESC");
+        if (q != null && !q.isBlank()) {
+            sql.append(" AND (stu.name ILIKE :pat OR stu.admission_number ILIKE :pat)");
+            params.put("pat", "%" + q.trim() + "%");
+        }
+
+        if (classId != null) {
+            sql.append(" AND e.class_id = :classId");
+            params.put("classId", classId);
+        }
+
+        if (yearId != null) {
+            sql.append(" AND e.academic_year_id = :yearId");
+            params.put("yearId", yearId);
+        }
+
+        sql.append(" ORDER BY d.created_at DESC LIMIT :limit OFFSET :offset");
+        params.put("limit", limit);
+        params.put("offset", offset);
 
         return jdbc.sql(sql.toString())
                 .params(params)

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { ErrorSummary, type ErrorItem } from "@/components/ui/error-summary"
 import { DateInput, Field, Input, Select, Textarea, invalidFieldClass } from "@/components/ui/input"
+import { HelpCircle } from "lucide-react"
 import { admitStudent, getNextRollNumber, getSiblingCandidates, listClasses, listYears, searchStudents } from "@/lib/api"
 import { asBool, classLabel, todayIso } from "@/lib/format"
 import {
@@ -41,7 +42,8 @@ const emptyStudent = {
 
 /** Fields owned by this form that are not part of the shared student draft. */
 const PLACEMENT_LABELS: Record<string, string> = {
-  movementStudentId: "Student",
+  movementAdmissionNumber: "Admission number",
+  movementType: "Movement type",
   existingFamilyId: "Family",
   classId: "Class",
   yearId: "Academic year",
@@ -50,10 +52,19 @@ const PLACEMENT_LABELS: Record<string, string> = {
 const FIELD_LABELS: Record<string, string> = { ...STUDENT_FIELD_LABELS, ...PLACEMENT_LABELS }
 const ERROR_ORDER = [...Object.keys(STUDENT_FIELD_LABELS), ...Object.keys(PLACEMENT_LABELS)]
 
-export function AdmissionsPage() {
-  const [mode, setMode] = useState<"new" | "movement">("new")
+type AdmissionsPageProps = {
+  defaultMode?: "new" | "movement"
+  variant?: "admission" | "movement"
+}
+
+export function AdmissionsPage({ defaultMode = "new", variant = "admission" }: AdmissionsPageProps) {
+  const [mode, setMode] = useState<"new" | "movement">(defaultMode)
   const [student, setStudent] = useState(emptyStudent)
-  const [movementStudentId, setMovementStudentId] = useState("")
+  const [movementAdmissionNumber, setMovementAdmissionNumber] = useState("")
+  const [movementStudentName, setMovementStudentName] = useState("")
+  const [movementCurrentClass, setMovementCurrentClass] = useState("")
+  const [movementType, setMovementType] = useState("")
+  const [movementNote, setMovementNote] = useState("")
   const [search, setSearch] = useState("")
   const [classId, setClassId] = useState("")
   const [yearId, setYearId] = useState("")
@@ -65,6 +76,7 @@ export function AdmissionsPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [familyMode, setFamilyMode] = useState<"new" | "existing">("new")
   const [existingFamilyId, setExistingFamilyId] = useState("")
+  const [showFamilyHelp, setShowFamilyHelp] = useState(false)
 
   const yearsQuery = useQuery({ queryKey: ["years"], queryFn: listYears })
   const defaultYear = (yearsQuery.data ?? []).find((year) => asBool(year.isCurrent, year.current))
@@ -80,22 +92,19 @@ export function AdmissionsPage() {
     enabled: mode === "movement" && search.trim().length > 1,
   })
   const familyCandidatesQuery = useQuery({
-    queryKey: ["family-candidates", student.fatherName, student.motherName, student.contactNumber, student.address],
+    queryKey: ["family-candidates", student.fatherName, student.motherName],
     queryFn: () =>
       getSiblingCandidates({
         fatherName: student.fatherName,
         motherName: student.motherName,
-        contactNumber: student.contactNumber,
         address: student.address,
+        contactNumber: student.contactNumber,
         alternateContactNumber: student.alternateContactNumber || undefined,
       }),
     enabled:
       mode === "new" &&
-      familyMode === "new" &&
       student.fatherName.trim().length > 0 &&
-      student.motherName.trim().length > 0 &&
-      student.contactNumber.trim().length > 0 &&
-      student.address.trim().length > 0,
+      student.motherName.trim().length > 0,
   })
 
   useEffect(() => {
@@ -121,7 +130,8 @@ export function AdmissionsPage() {
   /** The same draft rules the roster uses, so both entry points reject the same values. */
   const validate = (): FieldErrors => {
     const next: FieldErrors = mode === "movement" ? {} : validateStudentDraft(draft, "create", familyMode === "existing")
-    if (mode === "movement" && !movementStudentId.trim()) next.movementStudentId = "Select a student"
+    if (mode === "movement" && !movementAdmissionNumber.trim()) next.movementAdmissionNumber = "Select a student"
+    if (mode === "movement" && !movementType) next.movementType = "Select a movement type"
     if (mode === "new" && familyMode === "existing" && !existingFamilyId.trim()) next.existingFamilyId = "Select a family"
     if (!classId) next.classId = "Select a class"
     if (!yearId) next.yearId = "Select an academic year"
@@ -153,7 +163,9 @@ export function AdmissionsPage() {
       if (rollNumber) payload.rollNumber = Number(rollNumber)
 
       if (mode === "movement") {
-        payload.movementStudentId = Number(movementStudentId)
+        payload.movementAdmissionNumber = movementAdmissionNumber
+        payload.movementType = movementType
+        payload.movementNote = movementNote
       } else {
         const newStudent: Record<string, unknown> = {
           details: {
@@ -214,13 +226,13 @@ export function AdmissionsPage() {
     setFormError(null)
   }
 
-  const setPlacement = (field: "classId" | "yearId" | "movementStudentId" | "existingFamilyId", value: string) => {
+  const setPlacement = (field: "classId" | "yearId" | "movementAdmissionNumber" | "existingFamilyId", value: string) => {
     if (field === "classId") setClassId(value)
     else if (field === "yearId") {
       setYearId(value)
       setClassId("")
     }
-    else if (field === "movementStudentId") setMovementStudentId(value)
+    else if (field === "movementAdmissionNumber") setMovementAdmissionNumber(value)
     else if (field === "existingFamilyId") setExistingFamilyId(value)
     clearError(field)
     setFormError(null)
@@ -240,37 +252,37 @@ export function AdmissionsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Admissions"
-        title="Admit a student"
-        description="Create a new student record, or move an existing student to another class/section (internal movement)."
+        eyebrow={variant === "movement" ? "Internal movement" : "Admissions"}
+        title={variant === "movement" ? "Internal movement" : "Admit a student"}
+        description={
+          variant === "movement"
+            ? "Move an existing student to another class or section. Their personal and family details stay unchanged."
+            : "Create a new student record, or move an existing student to another class/section (internal movement)."
+        }
       />
 
-      <Card className="mb-5">
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant={mode === "new" ? "default" : "outline"}
+      {variant === "admission" && (
+        <Card className="mb-5">
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant={mode === "new" ? "default" : "outline"}
             onClick={() => {
               setMode("new")
+              setMovementAdmissionNumber("")
+              setMovementStudentName("")
+              setMovementCurrentClass("")
+              setMovementType("")
+              setMovementNote("")
               setErrors({})
               setFormError(null)
             }}
-          >
-            New student
-          </Button>
-          <Button
-            type="button"
-            variant={mode === "movement" ? "default" : "outline"}
-            onClick={() => {
-              setMode("movement")
-              setErrors({})
-              setFormError(null)
-            }}
-          >
-            Internal movement
-          </Button>
-        </div>
-      </Card>
+            >
+              New student
+            </Button>
+          </div>
+        </Card>
+      )}
 
       <form
         className="space-y-5"
@@ -294,9 +306,9 @@ export function AdmissionsPage() {
 
         {mode === "movement" ? (
           <Card>
-            <p className="text-[12px] text-slate-600 mb-3">
-              Internal movement: move an existing student to another class or section. Their personal and family details stay unchanged.
-            </p>
+            <Alert tone="info">
+              <strong>Mid-month move:</strong> When a student is moved to a new class in the middle of a month, the new class&apos;s fee structure is applied starting the <strong>next month</strong>. The current month continues to be charged at the previous class&rsquo;s rate.
+            </Alert>
             <Field label="Find student" htmlFor="admission-search">
               <Input
                 id="admission-search"
@@ -310,23 +322,68 @@ export function AdmissionsPage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setPlacement("movementStudentId", String(item.id))}
+                  onClick={() => {
+                    setPlacement("movementAdmissionNumber", item.admissionNumber)
+                    setMovementStudentName(item.name)
+                    setMovementCurrentClass(item.className ?? "")
+                    setSearch("")
+                  }}
                   className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${
-                    movementStudentId === String(item.id) ? "border-teal-700 bg-teal-50" : "border-slate-200 bg-white"
+                    movementAdmissionNumber === item.admissionNumber ? "border-teal-700 bg-teal-50" : "border-slate-200 bg-white"
                   }`}
                 >
                   {item.name} · {item.admissionNumber}
                 </button>
               ))}
             </div>
-            <div className="mt-3">
-              <Field label="Student ID" error={errors.movementStudentId} htmlFor="admission-movementStudentId">
+            <div className="mt-3 grid gap-3 md:grid-cols-3">
+              <Field label="Admission number" error={errors.movementAdmissionNumber} htmlFor="admission-movementAdmissionNumber">
                 <Input
-                  id="admission-movementStudentId"
-                  value={movementStudentId}
-                  onChange={(event) => setPlacement("movementStudentId", event.target.value)}
+                  id="admission-movementAdmissionNumber"
+                  value={movementAdmissionNumber}
+                  onChange={(event) => setPlacement("movementAdmissionNumber", event.target.value)}
                   required
-                  {...errorProps("movementStudentId")}
+                  {...errorProps("movementAdmissionNumber")}
+                />
+              </Field>
+              <Field label="Student name" error={errors.movementAdmissionNumber} htmlFor="admission-movementStudentName">
+                <Input
+                  id="admission-movementStudentName"
+                  value={movementStudentName}
+                  readOnly
+                  {...errorProps("movementAdmissionNumber")}
+                />
+              </Field>
+              <Field label="Current class" error={errors.movementAdmissionNumber} htmlFor="admission-movementCurrentClass">
+                <Input
+                  id="admission-movementCurrentClass"
+                  value={movementCurrentClass}
+                  readOnly
+                  {...errorProps("movementAdmissionNumber")}
+                />
+              </Field>
+              <Field label="Movement type" error={errors.movementType} htmlFor="admission-movementType">
+                <Select
+                  id="admission-movementType"
+                  value={movementType}
+                  onChange={(event) => setMovementType(event.target.value)}
+                  required
+                  {...errorProps("movementType")}
+                >
+                  <option value="">Select movement type</option>
+                  <option value="upgrade">Upgrade</option>
+                  <option value="downgrade">Downgrade</option>
+                  <option value="repeater">Repeater</option>
+                  <option value="section-change">Section change</option>
+                </Select>
+              </Field>
+              <Field label="Note" error={errors.movementNote} htmlFor="admission-movementNote" className="md:col-span-2">
+                <Textarea
+                  id="admission-movementNote"
+                  value={movementNote}
+                  onChange={(event) => setMovementNote(event.target.value)}
+                  rows={2}
+                  {...errorProps("movementNote")}
                 />
               </Field>
             </div>
@@ -459,49 +516,32 @@ export function AdmissionsPage() {
               </div>
             </Card>
             <Card>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
                 <h2 className="text-lg font-semibold">Family</h2>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant={familyMode === "new" ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                      setFamilyMode("new")
-                      setExistingFamilyId("")
-                      setErrors((current) => {
-                        const next = { ...current }
-                        delete next.existingFamilyId
-                        return next
-                      })
-                    }}
-                  >
-                    New family
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={familyMode === "existing" ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => {
-                      setFamilyMode("existing")
-                      setErrors((current) => {
-                        const next = { ...current }
-                        delete next.existingFamilyId
-                        return next
-                      })
-                    }}
-                  >
-                    Existing family
-                  </Button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowFamilyHelp((prev) => !prev)}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-500 hover:bg-slate-50 hover:text-slate-900 focus:outline-none"
+                  aria-label="Family help"
+                >
+                  <HelpCircle size={14} />
+                </button>
               </div>
+              {showFamilyHelp && (
+                <div className="mt-3 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-900">
+                  <p className="mb-1 font-semibold text-yellow-800">Contact number and address are not editable once a sibling family is chosen.</p>
+                  <p className="text-yellow-800">
+                    To modify any family details, edit the family details of the already existing student instead.
+                  </p>
+                </div>
+              )}
 
-              {familyMode === "new" && familyCandidatesQuery.data && familyCandidatesQuery.data.length > 0 && !existingFamilyId ? (
-                <div className="mt-4 rounded-lg bg-amber-50 p-3">
-                  <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-amber-800">
+              {familyCandidatesQuery.data && familyCandidatesQuery.data.length > 0 && !existingFamilyId ? (
+                <div className="mt-4 rounded-lg bg-yellow-50 p-3">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-yellow-800">
                     Possible existing families found
                   </p>
-                  <p className="mt-1 text-[11px] text-amber-700">
+                  <p className="mt-1 text-[11px] text-yellow-700">
                     If this student has siblings already enrolled, select their family to link the records.
                   </p>
                   <div className="mt-3 space-y-2">
@@ -512,8 +552,11 @@ export function AdmissionsPage() {
                         onClick={() => {
                           setFamilyMode("existing")
                           setPlacement("existingFamilyId", String(candidate.family.id))
+                          setField("contactNumber", candidate.family.contactNumber)
+                          setField("alternateContactNumber", candidate.family.alternateContactNumber || "")
+                          setField("address", candidate.family.address)
                         }}
-                        className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-left text-sm hover:border-amber-300 hover:bg-amber-50"
+                        className="w-full rounded-lg border border-yellow-200 bg-white px-3 py-2 text-left text-sm hover:border-yellow-300 hover:bg-yellow-50"
                       >
                         <div className="font-medium text-slate-900">
                           {candidate.family.fatherName} & {candidate.family.motherName}
@@ -528,82 +571,75 @@ export function AdmissionsPage() {
                 </div>
               ) : null}
 
-              {familyMode === "existing" ? (
-                <div className="mt-4">
-                  <Field label="Family ID" error={errors.existingFamilyId} htmlFor="admission-existingFamilyId">
-                    <Input
-                      id="admission-existingFamilyId"
-                      value={existingFamilyId}
-                      onChange={(event) => setPlacement("existingFamilyId", event.target.value)}
-                      required
-                      {...errorProps("existingFamilyId")}
-                    />
-                  </Field>
-                </div>
-              ) : null}
-
-              {familyMode === "new" ? (
-                <div className="mt-4 grid gap-3 md:grid-cols-2">
-                  <Field label="Father's name" required error={errors.fatherName} htmlFor="admission-fatherName">
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
+                <Field label="Father's name" required error={errors.fatherName} htmlFor="admission-fatherName">
                   <Input
                     id="admission-fatherName"
                     value={student.fatherName}
-                    onChange={(event) => setField("fatherName", event.target.value)}
+                    onChange={(event) => {
+                      setField("fatherName", event.target.value)
+                      if (existingFamilyId) setExistingFamilyId("")
+                    }}
                     required
                     {...errorProps("fatherName")}
                   />
                 </Field>
-                  <Field label="Mother's name" required error={errors.motherName} htmlFor="admission-motherName">
-                    <Input
-                      id="admission-motherName"
-                      value={student.motherName}
-                      onChange={(event) => setField("motherName", event.target.value)}
-                      required
-                      {...errorProps("motherName")}
-                    />
-                  </Field>
-                  <Field
-                    label="Contact number"
-                    hint="10 digits"
+                <Field label="Mother's name" required error={errors.motherName} htmlFor="admission-motherName">
+                  <Input
+                    id="admission-motherName"
+                    value={student.motherName}
+                    onChange={(event) => {
+                      setField("motherName", event.target.value)
+                      if (existingFamilyId) setExistingFamilyId("")
+                    }}
                     required
-                    error={errors.contactNumber}
-                    htmlFor="admission-contactNumber"
-                  >
-                    <Input
-                      id="admission-contactNumber"
-                      value={student.contactNumber}
-                      onChange={(event) => setField("contactNumber", event.target.value)}
+                    {...errorProps("motherName")}
+                  />
+                </Field>
+                <Field
+                  label="Contact number"
+                  hint="10 digits"
+                  required
+                  error={errors.contactNumber}
+                  htmlFor="admission-contactNumber"
+                >
+                  <Input
+                    id="admission-contactNumber"
+                    value={student.contactNumber}
+                    onChange={(event) => setField("contactNumber", event.target.value)}
+                    required
+                    maxLength={10}
+                    readOnly={!!existingFamilyId}
+                    {...errorProps("contactNumber")}
+                  />
+                </Field>
+                <Field
+                  label="Alternate contact"
+                  error={errors.alternateContactNumber}
+                  htmlFor="admission-alternateContactNumber"
+                >
+                  <Input
+                    id="admission-alternateContactNumber"
+                    value={student.alternateContactNumber}
+                    onChange={(event) => setField("alternateContactNumber", event.target.value)}
+                    maxLength={10}
+                    readOnly={!!existingFamilyId}
+                    {...errorProps("alternateContactNumber")}
+                  />
+                </Field>
+                <div className="md:col-span-2">
+                  <Field label="Address" required error={errors.address} htmlFor="admission-address">
+                    <Textarea
+                      id="admission-address"
+                      value={student.address}
+                      onChange={(event) => setField("address", event.target.value)}
                       required
-                      maxLength={10}
-                      {...errorProps("contactNumber")}
+                      readOnly={!!existingFamilyId}
+                      {...errorProps("address")}
                     />
                   </Field>
-                  <Field
-                    label="Alternate contact"
-                    error={errors.alternateContactNumber}
-                    htmlFor="admission-alternateContactNumber"
-                  >
-                    <Input
-                      id="admission-alternateContactNumber"
-                      value={student.alternateContactNumber}
-                      onChange={(event) => setField("alternateContactNumber", event.target.value)}
-                      maxLength={10}
-                      {...errorProps("alternateContactNumber")}
-                    />
-                  </Field>
-                  <div className="md:col-span-2">
-                    <Field label="Address" required error={errors.address} htmlFor="admission-address">
-                      <Textarea
-                        id="admission-address"
-                        value={student.address}
-                        onChange={(event) => setField("address", event.target.value)}
-                        required
-                        {...errorProps("address")}
-                      />
-                    </Field>
-                  </div>
                 </div>
-              ) : null}
+              </div>
             </Card>
           </>
         )}
@@ -657,49 +693,53 @@ export function AdmissionsPage() {
                 {...errorProps("rollNumber")}
               />
             </Field>
-            <Field label="Concession amount" required error={errors.concessionAmount} htmlFor="admission-concessionAmount">
-              <Input
-                id="admission-concessionAmount"
-                type="number"
-                min={0}
-                step="0.01"
-                value={concessionAmount}
-                onChange={(event) => {
-                  setConcessionAmount(event.target.value)
-                  clearError("concessionAmount")
-                }}
-                required
-                {...errorProps("concessionAmount")}
-              />
-            </Field>
-            <div className="md:col-span-2">
-              <Field label="Concession frequency" htmlFor="admission-concessionFrequency">
-                <Select
-                  id="admission-concessionFrequency"
-                  value={concessionFrequency}
-                  onChange={(event) => {
-                    setConcessionFrequency(event.target.value)
-                    clearError("concessionFrequency")
-                  }}
-                >
-                  <option value="monthly">Monthly</option>
-                  <option value="annually">Annually</option>
-                  <option value="one_time">One time</option>
-                </Select>
-              </Field>
-            </div>
-            <div className="md:col-span-2">
-              <Field label="Concession reason" htmlFor="admission-concessionReason">
+            <Field label="Concession amount" error={errors.concessionAmount} htmlFor="admission-concessionAmount">
                 <Input
-                  id="admission-concessionReason"
-                  value={concessionReason}
+                  id="admission-concessionAmount"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={concessionAmount}
                   onChange={(event) => {
-                    setConcessionReason(event.target.value)
-                    clearError("concessionReason")
+                    setConcessionAmount(event.target.value)
+                    clearError("concessionAmount")
                   }}
+                  className="appearance-none"
+                  {...errorProps("concessionAmount")}
                 />
-              </Field>
-            </div>
+            </Field>
+            {Number(concessionAmount) > 0 ? (
+              <>
+                <div className="md:col-span-2">
+                  <Field label="Concession frequency" htmlFor="admission-concessionFrequency">
+                    <Select
+                      id="admission-concessionFrequency"
+                      value={concessionFrequency}
+                      onChange={(event) => {
+                        setConcessionFrequency(event.target.value)
+                        clearError("concessionFrequency")
+                      }}
+                    >
+                      <option value="monthly">Monthly</option>
+                      <option value="annually">Annually</option>
+                      <option value="one_time">One time</option>
+                    </Select>
+                  </Field>
+                </div>
+                <div className="md:col-span-2">
+                  <Field label="Concession reason" htmlFor="admission-concessionReason">
+                    <Input
+                      id="admission-concessionReason"
+                      value={concessionReason}
+                      onChange={(event) => {
+                        setConcessionReason(event.target.value)
+                        clearError("concessionReason")
+                      }}
+                    />
+                  </Field>
+                </div>
+              </>
+            ) : null}
           </div>
         </Card>
 

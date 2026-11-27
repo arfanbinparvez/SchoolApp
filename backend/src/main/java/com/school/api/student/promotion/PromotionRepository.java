@@ -44,7 +44,8 @@ public class PromotionRepository {
 
                     e.roll_number AS previousRollNumber,
                     e.concession_amount AS concessionAmount,
-                    e.concession_reason AS concessionReason
+                    e.concession_reason AS concessionReason,
+                    e.concession_frequency AS concessionFrequency
 
                 FROM enrollment e
                 JOIN student s ON s.id = e.student_id
@@ -59,6 +60,17 @@ public class PromotionRepository {
                 .param("yearId", yearId)
                 .query(SourceStudent.class)
                 .list();
+    }
+
+    public int closePromotedEnrollment(long enrollmentId) {
+        return jdbc.sql("""
+                UPDATE enrollment
+                SET status = 'CLOSED'
+                WHERE id = :id
+                  AND status = 'ACTIVE'
+                """)
+                .param("id", enrollmentId)
+                .update();
     }
     
     public Optional<ClassInfo> findClass(Integer classId, Integer academicYearId) {
@@ -206,7 +218,8 @@ public class PromotionRepository {
                     academic_year_id,
                     roll_number,
                     concession_amount,
-                    concession_reason
+                    concession_reason,
+                    concession_frequency
                 )
                 VALUES (
                     :studentId,
@@ -214,7 +227,8 @@ public class PromotionRepository {
                     :yearId,
                     :rollNumber,
                     :concessionAmount,
-                    :concessionReason
+                    :concessionReason,
+                    :concessionFrequency
                 )
                 RETURNING id
                 """)
@@ -227,40 +241,42 @@ public class PromotionRepository {
                                 ? BigDecimal.ZERO
                                 : student.concessionAmount())
                 .param("concessionReason", student.concessionReason())
+                .param("concessionFrequency", student.concessionFrequency())
                 .query(Integer.class)
                 .single();
     }
 
-    public int copyFeeStructures(
-            Integer sourceClassId,
-            Integer destinationClassId,
+    public int copyRouteFares(
+            Long sourceRouteId,
+            Long destinationRouteId,
             Integer sourceYearId,
             Integer destinationYearId) {
 
         return jdbc.sql("""
-                INSERT INTO fee_structure (
-                    class_id,
+                INSERT INTO route_fare (
+                    route_id,
                     academic_year_id,
                     fee_kind_id,
-                    amount
+                    monthly_fare
                 )
                 SELECT
-                    :destinationClassId,
+                    :destinationRouteId,
                     :destinationYearId,
                     fee_kind_id,
-                    amount
-                FROM fee_structure
-                WHERE class_id = :sourceClassId
-                  AND academic_year_id = :sourceYearId
-                ON CONFLICT (
-                    class_id,
-                    academic_year_id,
-                    fee_kind_id
-                )
-                DO NOTHING
+                    monthly_fare
+                FROM route_fare rf
+                WHERE rf.route_id = :sourceRouteId
+                  AND rf.academic_year_id = :sourceYearId
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM route_fare rf2
+                      WHERE rf2.route_id = :destinationRouteId
+                        AND rf2.academic_year_id = :destinationYearId
+                        AND rf2.fee_kind_id = rf.fee_kind_id
+                  )
                 """)
-                .param("sourceClassId", sourceClassId)
-                .param("destinationClassId", destinationClassId)
+                .param("sourceRouteId", sourceRouteId)
+                .param("destinationRouteId", destinationRouteId)
                 .param("sourceYearId", sourceYearId)
                 .param("destinationYearId", destinationYearId)
                 .update();
@@ -285,7 +301,8 @@ public class PromotionRepository {
 
             Integer previousRollNumber,
             BigDecimal concessionAmount,
-            String concessionReason
+            String concessionReason,
+            String concessionFrequency
     ) {}
 }
 

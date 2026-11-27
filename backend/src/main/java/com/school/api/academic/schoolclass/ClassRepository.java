@@ -34,15 +34,19 @@ public class ClassRepository {
                 .param("id", id).query(Boolean.class).single();
     }
 
-    // Get all classes
+    // Get all classes, optionally filtered by academic year
     public List<SchoolClass> findAll(Integer academicYearId) {
-    return jdbc.sql(SELECT + """
-            WHERE is_active = true AND academic_year_id = :academicYearId
-            ORDER BY sort_order, section NULLS FIRST
-            """)
-            .param("academicYearId", academicYearId)
-            .query(SchoolClass.class)
-            .list();
+        StringBuilder sql = new StringBuilder(SELECT + "WHERE is_active = true");
+        java.util.Map<String, Object> params = new java.util.HashMap<>();
+        if (academicYearId != null) {
+            sql.append(" AND academic_year_id = :academicYearId");
+            params.put("academicYearId", academicYearId);
+        }
+        sql.append(" ORDER BY sort_order, section NULLS FIRST");
+        return jdbc.sql(sql.toString())
+                .params(params)
+                .query(SchoolClass.class)
+                .list();
     }
 
     // Get all deactivated classes

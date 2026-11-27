@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 @Service
@@ -54,6 +55,8 @@ public class FeesService {
     @Transactional
     public FeesResponse.Fee create(
             FeesRequest.Create request) {
+
+        rejectTransportFeeKind(request.feeKindId());
 
         long id = repo.insert(
                 request.classId(),
@@ -134,6 +137,8 @@ public class FeesService {
     @Transactional
     public FeesResponse.ApplyResult apply(
             FeesRequest.Apply request) {
+
+        rejectTransportFeeKind(request.feeKindId());
 
         List<Long> classIds;
 
@@ -274,6 +279,16 @@ public class FeesService {
         return financeRepo.findActiveEnrollmentIdsForClass(classId, academicYearId).stream()
                 .mapToInt(chargeGenerationService::generateDueRecurringChargesForEnrollment)
                 .sum();
+    }
+
+    private void rejectTransportFeeKind(long feeKindId) {
+        var feeKind = financeRepo.findFeeKind(feeKindId)
+                .orElseThrow(() -> new NotFoundException("Fee kind not found"));
+        if (feeKind.name() != null
+                && feeKind.name().toLowerCase(Locale.ROOT).contains("transport")) {
+            throw new BadRequestException(
+                    "Transport fee can only be applied through Transport page");
+        }
     }
 
     // Common fee lookup

@@ -63,7 +63,8 @@ public class ChargeGenerationService {
         Period period = resolvePeriod(
                 year,
                 feeKind.frequency(),
-                request.periodStart()
+                request.periodStart(),
+                true
         );
 
         FinanceRequest.ProrationMethod proration =
@@ -91,24 +92,28 @@ public class ChargeGenerationService {
     @Scheduled(cron = "0 5 1 * * *", zone = "Asia/Kolkata")
     @Transactional
     public void generateDueRecurringCharges() {
-        generateDueRecurringCharges(LocalDate.now(ZoneId.of("Asia/Kolkata")), null, null);
+        generateDueRecurringCharges(LocalDate.now(ZoneId.of("Asia/Kolkata")), null, null, null);
     }
 
     @Transactional
     public int generateDueRecurringChargesForEnrollment(long enrollmentId) {
         FinanceResponse.EnrollmentInfo enrollment = repo.findEnrollment(enrollmentId)
                 .orElseThrow(() -> new NotFoundException("Enrollment not found"));
+        LocalDate asOfDate = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        // On-demand enrollment sync starts from the current period so students
+        // in old academic years still get charged "now" instead of back-filling
+        // ancient periods that predate the fee structure/route fare.
+        LocalDate periodStartFrom = asOfDate.withDayOfMonth(1);
         return generateDueRecurringCharges(
-                LocalDate.now(ZoneId.of("Asia/Kolkata")),
-                enrollment.academicYearId(),
-                enrollmentId
+                asOfDate, enrollment.academicYearId(), enrollmentId, periodStartFrom
         );
     }
 
     private int generateDueRecurringCharges(
             LocalDate asOfDate,
             Long onlyAcademicYearId,
-            Long onlyEnrollmentId) {
+            Long onlyEnrollmentId,
+            LocalDate periodStartFrom) {
         List<FinanceRepository.AcademicYearData> years = onlyAcademicYearId == null
                 ? repo.findAcademicYearsForBilling()
                 : repo.findAcademicYear(onlyAcademicYearId).stream().toList();
@@ -130,15 +135,20 @@ public class ChargeGenerationService {
                 }
                 if (intervalMonths <= 0) continue;
 
+                LocalDate effectiveStart =
+                        periodStartFrom != null ? periodStartFrom : year.startDate();
                 long elapsedMonths = ChronoUnit.MONTHS.between(
-                        year.startDate().withDayOfMonth(1),
+                        effectiveStart.withDayOfMonth(1),
                         asOfDate.withDayOfMonth(1)
                 );
                 long elapsedPeriods = elapsedMonths / intervalMonths;
                 for (long periodIndex = 0; periodIndex <= elapsedPeriods; periodIndex++) {
-                    LocalDate periodStart = year.startDate().plusMonths(periodIndex * intervalMonths);
-                    if (periodStart.isAfter(asOfDate) || periodStart.isAfter(year.endDate())) break;
-                    Period period = resolvePeriod(year, feeKind.frequency(), periodStart);
+                    LocalDate periodStart = effectiveStart.plusMonths(periodIndex * intervalMonths);
+                    if (periodStart.isAfter(asOfDate)) break;
+                    // Scheduled catch-up runs within the academic year; stop at year end.
+                    // Per-enrollment sync starts from the current period, so it may be past year end.
+                    if (periodStartFrom == null && periodStart.isAfter(year.endDate())) break;
+                    Period period = resolvePeriod(year, feeKind.frequency(), periodStart, periodStartFrom == null);
                     FinanceRequest.GenerateCharges request = new FinanceRequest.GenerateCharges(
                             year.id(), feeKind.id(), FinanceRequest.ChargeType.FEE_STRUCTURE, periodStart, null
                     );
@@ -217,10 +227,9 @@ public class ChargeGenerationService {
             // Legacy enrollment sync posted one structure charge without a
             // billing-period reference. Treat it as this period's charge to
             // avoid double-billing during the transition.
-            if (repo.hasChargeForFeeStructureInPeriod(
+            if (repo.hasChargeForEnrollmentInPeriod(
                     candidate.enrollmentId(),
                     request.feeKindId(),
-                    candidate.feeStructureId(),
                     period.start(),
                     period.end())) {
                 skipped++;
@@ -235,7 +244,7 @@ public class ChargeGenerationService {
                     reference,
                     amount,
                     period.start(),
-                    "Generated from fee structure. Billing period: "
+                    "Fee structure charge – billing period: "
                             + period.start() + " to " + period.end()
             );
 
@@ -252,7 +261,7 @@ public class ChargeGenerationService {
                         reference,
                         amount,
                         period.start(),
-                        "Generated from fee structure. Billing period: "
+                        "Fee structure charge – billing period: "
                                 + period.start() + " to " + period.end()
                 );
 
@@ -389,6 +398,15 @@ public class ChargeGenerationService {
                 continue;
             }
 
+            if (repo.hasChargeForEnrollmentInPeriod(
+                    entry.getKey(),
+                    request.feeKindId(),
+                    period.start(),
+                    period.end())) {
+                skipped++;
+                continue;
+            }
+
             String routeDetails = studentSegments.stream()
                     .map(segment ->
                             "route " + segment.routeId()
@@ -401,10 +419,10 @@ public class ChargeGenerationService {
                     .orElse("No route details");
 
             String remarks =
-                    "Transport charge; method=" + proration
-                            + "; period=" + period.start()
-                            + " to " + period.end()
-                            + "; " + routeDetails;
+                    "Transport charge – "
+                            + routeDetails
+                            + "; period " + period.start()
+                            + " to " + period.end();
 
             var inserted = repo.insertCharge(
                     entry.getKey(),
@@ -459,10 +477,11 @@ public class ChargeGenerationService {
     private Period resolvePeriod(
             FinanceRepository.AcademicYearData year,
             String frequency,
-            LocalDate requestedStart) {
+            LocalDate requestedStart,
+            boolean respectYearEnd) {
 
         if (requestedStart.isBefore(year.startDate())
-                || requestedStart.isAfter(year.endDate())) {
+                || (respectYearEnd && requestedStart.isAfter(year.endDate()))) {
 
             throw new BadRequestException(
                     "The requested billing period must fall "
@@ -513,7 +532,7 @@ public class ChargeGenerationService {
         LocalDate nextPeriod = requestedStart.plusMonths(intervalMonths);
         LocalDate periodEnd = nextPeriod.minusDays(1);
 
-        if (periodEnd.isAfter(year.endDate())) {
+        if (respectYearEnd && periodEnd.isAfter(year.endDate())) {
             periodEnd = year.endDate();
         }
 

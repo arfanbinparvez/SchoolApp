@@ -70,6 +70,15 @@ public class EnrollmentController {
         );
     }
 
+    // Get movement history for a student
+    @GetMapping("/students/{studentId}/movements")
+    @PreAuthorize("hasAuthority('PERM_ENROLLMENT_VIEW')")
+    public ResponseEntity<List<EnrollmentRepository.MovementView>> getMovements(
+            @PathVariable @Positive Integer studentId
+    ) {
+        return ResponseEntity.ok(service.getMovements(studentId));
+    }
+
     // Get active students in a class for a particular year
     @GetMapping("/classes/{classId}/roster")
     @PreAuthorize("hasAuthority('PERM_ENROLLMENT_VIEW')")

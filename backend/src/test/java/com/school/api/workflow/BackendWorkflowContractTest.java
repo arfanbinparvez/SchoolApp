@@ -1,9 +1,6 @@
 package com.school.api.workflow;
 
 import com.school.api.academic.year.AcademicYearController;
-import com.school.api.academic.year.AcademicYearRepository;
-import com.school.api.academic.year.AcademicYearRolloverResult;
-import com.school.api.academic.year.AcademicYearRolloverService;
 import com.school.api.backup.BackupController;
 import com.school.api.finance.FinanceController;
 import com.school.api.finance.FinanceRequest;
@@ -57,20 +54,4 @@ class BackendWorkflowContractTest {
         assertNotNull(restoreMethod.getAnnotation(ResponseStatus.class));
     }
 
-    @Test
-    void academicYearPreviewEndpointUsesPreviewLogic() {
-        AcademicYearRepository repo = org.mockito.Mockito.mock(AcademicYearRepository.class);
-        AcademicYearRolloverService rolloverService = org.mockito.Mockito.mock(AcademicYearRolloverService.class);
-        AuditService auditService = org.mockito.Mockito.mock(AuditService.class);
-        AcademicYearController controller = new AcademicYearController(repo, rolloverService, auditService);
-
-        AcademicYearRolloverResult expected = new AcademicYearRolloverResult(1L, 2L, 5, 1, "ROLL_OVER_PREVIEW");
-        org.mockito.Mockito.when(rolloverService.preview(1L, 2L)).thenReturn(expected);
-
-        AcademicYearRolloverResult result = controller.rolloverPreview(1L, 2L);
-
-        assertEquals(expected, result);
-        org.mockito.Mockito.verify(rolloverService).preview(1L, 2L);
-        org.mockito.Mockito.verify(rolloverService, org.mockito.Mockito.never()).rollover(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong());
-    }
 }

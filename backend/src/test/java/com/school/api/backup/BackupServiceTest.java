@@ -1,35 +1,72 @@
 package com.school.api.backup;
 
+import com.school.api.common.BadRequestException;
+import com.school.api.common.NotFoundException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class BackupServiceTest {
 
+    @TempDir
+    Path tempDir;
+
+    private BackupService service() {
+        return new BackupService(mock(BackupRepository.class));
+    }
+
     @Test
-    void restoreBackup_recordsValidationInRestoreLog() throws Exception {
-        BackupRepository repository = mock(BackupRepository.class);
-        Path tempFile = Files.createTempFile("sample_backup", ".sql");
-        String fileName = tempFile.getFileName().toString();
+    void restoreBackup_requiresConfirmation() throws Exception {
+        Path file = tempDir.resolve("b_backup_20260101_000000.sql");
+        Files.writeString(file, "SELECT 1;\n");
 
-        when(repository.findBackupIdByFileName(fileName)).thenReturn(Optional.of(17L));
-        when(repository.insertRestoreRecord(eq(17L), eq("VALIDATED"), isNull(), contains("Staged restore")))
-                .thenReturn(99L);
+        BackupRestoreRequest request = new BackupRestoreRequest(file.toString(), null, false);
 
-        Files.writeString(tempFile, "-- backup snapshot\nSELECT 1;\n");
+        assertThrows(BadRequestException.class, () -> service().restoreBackup(request));
+    }
 
-        BackupService service = new BackupService(repository);
+    @Test
+    void restoreBackup_missingFileThrowsNotFound() {
+        Path missing = tempDir.resolve("does_not_exist_backup_20260101_000000.sql");
 
-        BackupRestoreResponse response = service.restoreBackup(new BackupRestoreRequest(tempFile.toString()));
+        BackupRestoreRequest request = new BackupRestoreRequest(missing.toString(), null, true);
 
-        assertTrue(response.success());
-        assertEquals("VALIDATED_STAGING_ONLY", response.status());
-        verify(repository).findBackupIdByFileName(fileName);
-        verify(repository).insertRestoreRecord(eq(17L), eq("VALIDATED"), isNull(), contains("Staged restore"));
+        assertThrows(NotFoundException.class, () -> service().restoreBackup(request));
+    }
+
+    @Test
+    void restoreBackup_rejectsUnsupportedExtension() throws Exception {
+        Path file = tempDir.resolve("backup_20260101_000000.txt");
+        Files.writeString(file, "data\n");
+
+        BackupRestoreRequest request = new BackupRestoreRequest(file.toString(), null, true);
+
+        assertThrows(IllegalArgumentException.class, () -> service().restoreBackup(request));
+    }
+
+    @Test
+    void restoreBackup_rejectsEmptyFile() throws Exception {
+        Path file = tempDir.resolve("b_backup_20260101_000000.sql");
+        Files.writeString(file, "");
+
+        BackupRestoreRequest request = new BackupRestoreRequest(file.toString(), null, true);
+
+        assertThrows(IllegalArgumentException.class, () -> service().restoreBackup(request));
+    }
+
+    @Test
+    void restoreBackup_encryptedFileRequiresPassphrase() throws Exception {
+        Path file = tempDir.resolve("b_backup_20260101_000000.sql");
+        // SBA1 magic header marks the file as encrypted; rest is irrelevant here.
+        Files.write(file, new byte[]{'S', 'B', 'A', '1', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28});
+
+        BackupRestoreRequest request = new BackupRestoreRequest(file.toString(), null, true);
+
+        assertThrows(BadRequestException.class, () -> service().restoreBackup(request));
     }
 }

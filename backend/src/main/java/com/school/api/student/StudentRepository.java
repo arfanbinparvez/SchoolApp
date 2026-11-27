@@ -123,17 +123,18 @@ public class StudentRepository {
 
     public List<StudentListItem> search(
             String q, Long classId, long yearId, int limit, int offset) {
-        return search(q, classId, yearId, null, null, null, limit, offset, false);
+        return search(q, classId, yearId, null, null, null, null, null, limit, offset, false);
     }
 
     public List<StudentListItem> search(
             String q, Long classId, long yearId, String name, String admissionNumber,
             int limit, int offset) {
-        return search(q, classId, yearId, name, admissionNumber, null, limit, offset, false);
+        return search(q, classId, yearId, null, null, name, admissionNumber, null, limit, offset, false);
     }
 
     public List<StudentListItem> search(
-            String q, Long classId, Long yearId, String name, String admissionNumber,
+            String q, Long classId, Long yearId, String grade, String section,
+            String name, String admissionNumber,
             String fatherName, int limit, int offset, boolean includeDiscontinued) {
 
         StringBuilder sql = new StringBuilder("""
@@ -174,6 +175,14 @@ public class StudentRepository {
             sql.append(" AND e.academic_year_id = :yearId ");
         }
 
+        if (grade != null && !grade.isBlank()) {
+            sql.append(" AND c.grade = :grade ");
+        }
+
+        if (section != null && !section.isBlank()) {
+            sql.append(" AND c.section = :section ");
+        }
+
         // By default only active, non-discontinued enrollments are searchable.
         // When includeDiscontinued is true (fee collection for pass-out students),
         // those filters are dropped so discontinued / pass-out students appear too.
@@ -191,6 +200,14 @@ public class StudentRepository {
         Map<String, Object> p = new HashMap<>();
         if (yearId != null) {
             p.put("yearId", yearId);
+        }
+
+        if (grade != null && !grade.isBlank()) {
+            p.put("grade", grade.trim());
+        }
+
+        if (section != null && !section.isBlank()) {
+            p.put("section", section.trim());
         }
 
         if (q != null && !q.isBlank()) {
@@ -261,6 +278,20 @@ public class StudentRepository {
                 .param("yearId", yearId)
                 .query(Long.class)
                 .single();
+    }
+
+    // Find student ID by admission number
+    public Integer findStudentIdByAdmissionNumber(String admissionNumber) {
+
+        return jdbc.sql("""
+                SELECT id
+                FROM student
+                WHERE admission_number = :admissionNumber
+                """)
+                .param("admissionNumber", admissionNumber)
+                .query(Integer.class)
+                .optional()
+                .orElse(null);
     }
 
     private Map<String, Object> params(StudentInput s) {

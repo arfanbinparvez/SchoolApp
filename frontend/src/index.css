@@ -72,3 +72,12 @@
     border-radius: 9999px;
   }
 }
+
+/* Hide number input spinner controls (keep type="number" semantics). */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  display: none;
+}
+input[type="number"] {
+  appearance: textfield;
+}

@@ -16,7 +16,7 @@ const PASS_OUT_REASON = "Passed out student in academic "
 export function PassedOutStudentsPage() {
   const [academicYear, setAcademicYear] = useState("")
   const [selectedClassId, setSelectedClassId] = useState<number | null>(null)
-  const query = useQuery({ queryKey: ["discontinued", "pass-out"], queryFn: () => listAllDiscontinued() })
+  const query = useQuery({ queryKey: ["discontinued", "pass-out"], queryFn: () => listAllDiscontinued({}) })
   const passedOut = useMemo(() => (query.data ?? []).filter((item) => item.reason.startsWith(PASS_OUT_REASON)), [query.data])
   const years = Array.from(new Set(passedOut.map((item) => item.academicYear))).sort((a, b) => b.localeCompare(a))
   const yearRows = academicYear ? passedOut.filter((item) => item.academicYear === academicYear) : passedOut

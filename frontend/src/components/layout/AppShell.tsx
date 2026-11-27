@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
 import {
   Banknote,
@@ -22,6 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { useAuth } from "@/lib/auth"
+import { getSchoolProfile } from "@/lib/api"
 import { formatRoleLabel } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -63,33 +65,18 @@ const navGroups: NavGroup[] = [
   },
 ]
 
-const workflowRoutes = ["/admissions", "/promotions", "/students/pass-out"]
+const workflowRoutes = ["/admissions", "/admissions/internal-movement", "/promotions", "/students/pass-out"]
 const workflowTabs = [
   { to: "/admissions", label: "Admissions" },
+  { to: "/admissions/internal-movement", label: "Internal movement" },
   { to: "/promotions", label: "Promotions" },
 ]
 
 const financeTabs = [
   { to: "/finance", label: "Fee collection" },
   { to: "/finance/fee-statement", label: "Fee statement" },
+  { to: "/finance/previous-balance", label: "Previous balance" },
 ]
-
-const PROFILE_KEY = "schoolapp.profile"
-
-function readSchoolIdentity() {
-  const fallback = { name: "SchoolApp", location: "" }
-  try {
-    const stored = localStorage.getItem(PROFILE_KEY)
-    if (!stored) return fallback
-    const parsed = JSON.parse(stored) as { schoolName?: string; location?: string }
-    return {
-      name: parsed.schoolName?.trim() || fallback.name,
-      location: parsed.location?.trim() || "",
-    }
-  } catch {
-    return fallback
-  }
-}
 
 function initialsOf(name: string) {
   const letters = name
@@ -107,25 +94,23 @@ export function AppShell() {
   const { pathname } = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
-  const [school, setSchool] = useState(readSchoolIdentity)
-
-  useEffect(() => {
-    const syncProfile = () => setSchool(readSchoolIdentity())
-    window.addEventListener("schoolapp:profile-updated", syncProfile)
-    return () => window.removeEventListener("schoolapp:profile-updated", syncProfile)
-  }, [])
+  const profileQuery = useQuery({ queryKey: ["school-profile"], queryFn: getSchoolProfile, staleTime: 60_000 })
+  const school = {
+    name: profileQuery.data?.schoolName?.trim() || "School Record Management System",
+    location: profileQuery.data?.address?.trim() || "",
+  }
 
   if (!user) return null
 
   const showWorkflowTabs = workflowRoutes.some((route) => pathname.startsWith(route))
-  const showFinanceTabs = pathname === "/finance" || pathname.startsWith("/finance/fee-statement")
+  const showFinanceTabs = pathname === "/finance" || pathname.startsWith("/finance/fee-statement") || pathname.startsWith("/finance/previous-balance")
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-slate-100 to-teal-50/50 text-slate-900">
       <div className="lg:flex">
         <aside
           className={cn(
-            "fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200 bg-white transition-[transform,width] duration-200",
+            "fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200/80 bg-gradient-to-b from-white via-slate-50/60 to-teal-50/40 shadow-[4px_0_24px_-12px_rgba(13,148,136,0.25)] transition-[transform,width] duration-200",
             "lg:sticky lg:top-0 lg:h-screen lg:translate-x-0",
             collapsed ? "lg:w-16" : "lg:w-52",
             mobileOpen ? "translate-x-0" : "-translate-x-full",
@@ -133,7 +118,7 @@ export function AppShell() {
           aria-label="Main navigation"
         >
           <div className={cn("flex items-center gap-2.5 px-3 pb-2 pt-4", collapsed && "lg:justify-center lg:px-2")}>
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-teal-800 text-[11px] font-semibold text-white">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-teal-600 to-teal-800 text-[11px] font-bold text-white shadow-sm ring-1 ring-teal-700/20">
               {initialsOf(school.name)}
             </span>
             <span className={cn("min-w-0 flex-1", collapsed && "lg:hidden")}>
@@ -182,7 +167,7 @@ export function AppShell() {
               <div key={group.label}>
                 <p
                   className={cn(
-                    "px-2 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400",
+                    "px-2 pb-1.5 pt-5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400",
                     collapsed && "lg:hidden",
                   )}
                 >
@@ -197,11 +182,11 @@ export function AppShell() {
                     title={collapsed ? item.label : undefined}
                     className={({ isActive }) =>
                       cn(
-                        "mt-0.5 flex min-h-9 items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] leading-snug transition-colors",
+                        "group relative mt-1 flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 text-[13px] leading-snug transition-all duration-150",
                         collapsed && "lg:justify-center lg:px-0",
                         isActive
-                          ? "bg-teal-50 font-semibold text-teal-900"
-                          : "font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900",
+                          ? "bg-gradient-to-r from-teal-600 to-teal-500 font-semibold text-white shadow-md shadow-teal-600/25"
+                          : "font-medium text-slate-600 hover:bg-white hover:text-teal-800 hover:shadow-sm",
                       )
                     }
                   >
@@ -210,8 +195,8 @@ export function AppShell() {
                         <item.icon
                           aria-hidden
                           className={cn(
-                            "h-[15px] w-[15px] shrink-0",
-                            isActive ? "text-teal-700" : "text-slate-400",
+                            "h-[16px] w-[16px] shrink-0 transition-colors",
+                            isActive ? "text-white" : "text-slate-400 group-hover:text-teal-600",
                           )}
                         />
                         <span className={cn("min-w-0 flex-1 whitespace-normal", collapsed && "lg:hidden")}>
@@ -225,9 +210,9 @@ export function AppShell() {
             ))}
           </nav>
 
-          <div className={cn("border-t border-slate-200 px-3 py-2.5", collapsed && "lg:px-1")}>
+          <div className={cn("border-t border-slate-200/80 bg-white/60 px-3 py-3", collapsed && "lg:px-1")}>
             <div className={cn("flex items-center gap-2.5", collapsed && "lg:justify-center")}>
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-teal-500 to-teal-700 text-[10px] font-bold text-white shadow-sm">
                 {initialsOf(user.fullName)}
               </span>
               <span className={cn("min-w-0 flex-1", collapsed && "lg:hidden")}>
@@ -246,7 +231,7 @@ export function AppShell() {
                 }}
                 aria-label="Log out"
                 title="Log out"
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600"
               >
                 <LogOut className="h-3.5 w-3.5" />
               </button>
@@ -281,7 +266,7 @@ export function AppShell() {
             {showWorkflowTabs ? (
               <div className="mb-4 flex items-center gap-1 border-b border-slate-200 pb-2">
                 {workflowTabs.map((tab) => {
-                  const isActive = pathname.startsWith(tab.to)
+                  const isActive = pathname === tab.to
                   return (
                     <NavLink
                       key={tab.to}
@@ -310,7 +295,7 @@ export function AppShell() {
                       className={cn(
                         "rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors border",
                         isActive
-                          ? "bg-indigo-100 border-indigo-300 text-indigo-800 font-semibold shadow-sm"
+                          ? "bg-teal-100 border-teal-300 text-teal-800 font-semibold shadow-sm"
                           : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 border-transparent",
                       )}>
                       {tab.label}
@@ -340,10 +325,10 @@ export function PageHeader({
   actions?: ReactNode
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.01em] text-slate-900">{title}</h1>
-        {description ? <p className="mt-0.5 max-w-2xl text-[12px] leading-4 text-slate-500">{description}</p> : null}
+        <h1 className="text-[26px] font-bold leading-8 tracking-[-0.02em] text-slate-900">{title}</h1>
+        {description ? <p className="mt-1 max-w-2xl text-[13px] leading-5 text-slate-500">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>

@@ -3,6 +3,7 @@ package com.school.api.backup;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 @Repository
@@ -24,6 +25,17 @@ public class BackupRepository {
                 """)
                 .param("fileName", fileName)
                 .query(Long.class)
+                .optional();
+    }
+
+    public Optional<OffsetDateTime> findLatestBackupCreatedAt() {
+        return jdbc.sql("""
+                SELECT created_at
+                FROM backup_record
+                ORDER BY created_at DESC
+                LIMIT 1
+                """)
+                .query(OffsetDateTime.class)
                 .optional();
     }
 

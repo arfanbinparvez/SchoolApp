@@ -1,17 +1,21 @@
 import { useState, useEffect } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
-import { ChevronRight } from "lucide-react"
+import { ChevronRight, Search } from "lucide-react"
 import { PageHeader } from "@/components/layout/AppShell"
 import { Alert, EmptyState, LoadingState } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { SidePanel } from "@/components/ui/side-panel"
 import { Table, TBody, Td, Th, THead } from "@/components/ui/table"
+import { Field, Input, Select } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import { listAllDiscontinued, listClasses, listYears, reactivateEnrollment } from "@/lib/api"
 import { formatDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { AcademicYear, SchoolClass } from "@/lib/api"
+
+const PAGE_SIZE = 50
 
 function shortClass(grade?: string | null, section?: string | null) {
   if (!grade) return "—"
@@ -33,7 +37,11 @@ function duesBadge(duesStatus?: string | null) {
 
 export function DiscontinuedStudentsPage() {
   const queryClient = useQueryClient()
+  const [search, setSearch] = useState("")
+  const [yearFilter, setYearFilter] = useState<string | null>(null)
+  const [classFilter, setClassFilter] = useState<string | null>(null)
   const [duesFilter, setDuesFilter] = useState<"all" | "cleared" | "pending">("all")
+  const [page, setPage] = useState(1)
   const [reactivatePanel, setReactivatePanel] = useState<{ enrollmentId: number; studentName: string; reason: string } | null>(null)
   const [reactivateReason, setReactivateReason] = useState("")
   const [reactivateAcademicYearId, setReactivateAcademicYearId] = useState<number | null>(null)
@@ -49,18 +57,44 @@ export function DiscontinuedStudentsPage() {
   }>({})
   const [reactivateFormError, setReactivateFormError] = useState<string | null>(null)
 
+  const yearsQuery = useQuery({ queryKey: ["discontinued-years"], queryFn: listYears })
+  const years: AcademicYear[] = yearsQuery.data ?? []
+
+  // Classes for the selected year, or all classes when "all years" is selected.
+  // Kept always enabled so the class filter stays clickable.
+  const classesQuery = useQuery({
+    queryKey: ["discontinued-classes", yearFilter],
+    queryFn: () =>
+      listClasses(yearFilter && yearFilter !== "all" ? Number(yearFilter) : undefined),
+  })
+  const classes: SchoolClass[] = classesQuery.data ?? []
+
+  const duesStatus = duesFilter === "cleared" ? "CLEARED" : duesFilter === "pending" ? "PENDING" : undefined
+
+  // Reset page whenever any filter changes.
+  useEffect(() => {
+    setPage(1)
+  }, [search, yearFilter, classFilter, duesFilter])
+
   const query = useQuery({
-    queryKey: ["discontinued", duesFilter],
-    queryFn: () => listAllDiscontinued(duesFilter === "all" ? undefined : duesFilter === "cleared"),
+    queryKey: ["discontinued", yearFilter, classFilter, duesFilter, search, page],
+    queryFn: () =>
+      listAllDiscontinued({
+        q: search || undefined,
+        classId: classFilter ? Number(classFilter) : undefined,
+        yearId: yearFilter && yearFilter !== "all" ? Number(yearFilter) : undefined,
+        duesStatus,
+        limit: PAGE_SIZE + 1,
+        offset: (page - 1) * PAGE_SIZE,
+      }),
   })
 
-  // Load academic years and default to the current year; load classes for the
-  // selected year whenever it changes.
+  // Load academic years and default to the current year for the reactivate panel.
   useEffect(() => {
-    void listYears().then((years) => {
-      setReactivateYears(years)
+    void listYears().then((yrs) => {
+      setReactivateYears(yrs)
       if (reactivateAcademicYearId === null) {
-        const current = years.find((y) => y.isCurrent ?? y.current)
+        const current = yrs.find((y) => y.isCurrent ?? y.current)
         if (current) setReactivateAcademicYearId(current.id)
       }
     })
@@ -100,38 +134,73 @@ export function DiscontinuedStudentsPage() {
     },
   })
 
-  const data = query.data ?? []
-  const clearedCount = data.filter((d) => (d.duesStatus ?? "").toUpperCase() === "CLEARED").length
-  const pendingCount = data.filter((d) => (d.duesStatus ?? "").toUpperCase() !== "CLEARED").length
+  const allRows = query.data ?? []
+  const rows = allRows.slice(0, PAGE_SIZE)
+  const hasNext = allRows.length > PAGE_SIZE
+  const startRow = (page - 1) * PAGE_SIZE + 1
+  const endRow = startRow + rows.length - 1
 
   return (
     <div>
       <PageHeader
         title="Discontinued Students"
-        description="Students who have graduated or exited. Filter by dues status."
+        description="Students who have graduated or exited. Filter by class, year, and dues status."
         actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant={duesFilter === "all" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setDuesFilter("all")}
-            >
-              All ({data.length})
-            </Button>
-            <Button
-              variant={duesFilter === "cleared" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setDuesFilter("cleared")}
-            >
-              Dues Cleared ({clearedCount})
-            </Button>
-            <Button
-              variant={duesFilter === "pending" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setDuesFilter("pending")}
-            >
-              Dues Pending ({pendingCount})
-            </Button>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <Field label="Search" htmlFor="discontinued-search" className="w-72 sm:w-96">
+              <span className="relative block w-full">
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                />
+                <Input
+                  id="discontinued-search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Student name or admission number"
+                  className="pl-8 w-full"
+                />
+              </span>
+            </Field>
+            <Field label="Academic year">
+              <Select
+                value={yearFilter ?? "all"}
+                onChange={(event) => setYearFilter(event.target.value === "all" ? null : event.target.value)}
+                className="w-[150px]"
+              >
+                <option value="all">All years</option>
+                {years.map((y) => (
+                  <option key={y.id} value={String(y.id)}>
+                    {y.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Class">
+              <Select
+                value={classFilter ?? "all"}
+                onChange={(event) => setClassFilter(event.target.value === "all" ? null : event.target.value)}
+                className="w-[150px]"
+              >
+                <option value="all">All classes</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.grade}{c.section ? ` - ${c.section}` : ""}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Dues status">
+              <Select
+                value={duesFilter}
+                onChange={(event) => setDuesFilter(event.target.value as "all" | "cleared" | "pending")}
+                className="w-[150px]"
+              >
+                <option value="all">All dues</option>
+                <option value="cleared">Dues cleared</option>
+                <option value="pending">Dues pending</option>
+              </Select>
+            </Field>
           </div>
         }
       />
@@ -140,13 +209,11 @@ export function DiscontinuedStudentsPage() {
         <LoadingState label="Loading discontinued students..." />
       ) : query.error instanceof Error ? (
         <Alert tone="error">{query.error.message}</Alert>
-      ) : data.length === 0 ? (
+      ) : rows.length === 0 ? (
         <EmptyState title="No discontinued students">
-          {duesFilter === "all"
-            ? "No students have been discontinued yet."
-            : duesFilter === "cleared"
-            ? "No students with cleared dues."
-            : "No students with pending dues."}
+          {search || yearFilter || classFilter || duesFilter !== "all"
+            ? "No discontinued students match the selected filters."
+            : "No students have been discontinued yet."}
         </EmptyState>
       ) : (
         <>
@@ -155,7 +222,13 @@ export function DiscontinuedStudentsPage() {
               <Alert tone="error">{reactivateFormError}</Alert>
             </div>
           ) : null}
-          <Table>
+          <Table
+            footer={
+              <p className="tnum text-[12px] text-slate-500">
+                Rows {startRow}–{endRow}{hasNext ? ", more available" : ""}
+              </p>
+            }
+          >
             <THead>
               <Th>Student</Th>
               <Th className="w-40">Admission no.</Th>
@@ -171,7 +244,7 @@ export function DiscontinuedStudentsPage() {
               </Th>
             </THead>
             <TBody>
-              {data.map((d) => (
+              {rows.map((d) => (
                 <tr key={d.enrollmentId} className="group hover:bg-slate-50/80">
                   <Td>
                     <Link
@@ -225,6 +298,14 @@ export function DiscontinuedStudentsPage() {
               ))}
             </TBody>
           </Table>
+          <div className="mt-3 flex items-center justify-between">
+            <Pagination
+              page={page}
+              hasNext={hasNext}
+              onNext={() => setPage((p) => p + 1)}
+              onPrev={() => setPage((p) => Math.max(1, p - 1))}
+            />
+          </div>
         </>
       )}
 
@@ -284,7 +365,7 @@ export function DiscontinuedStudentsPage() {
         {reactivatePanel?.reason.startsWith("Passed out student in academic ") ? (
           <div className="mb-3 rounded-lg bg-rose-50 border border-rose-200 p-3">
             <p className="text-[12px] text-rose-800">
-              <strong>Warning:</strong> This student is a pass-out. Reactivating is not advised — it will restore them as an active student in the current session. Proceed only if this is intentional.
+              <strong>Warning:</strong> This student is a pass-out. Reactivating is not advised; it will restore them as an active student in the current session. Proceed only if this is intentional.
             </p>
           </div>
         ) : null}
@@ -432,8 +513,8 @@ export function DiscontinuedStudentsPage() {
             ) : null}
           </div>
 
-          <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mt-2">
-            <p className="text-[12px] text-blue-800">
+          <div className="bg-teal-50 border border-teal-200 rounded-lg p-3 mt-2">
+            <p className="text-[12px] text-teal-800">
               <strong>Note:</strong> Reactivating will restore the enrollment to ACTIVE status.
               The student will once again appear in class rosters and student lists.
             </p>

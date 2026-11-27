@@ -5,8 +5,12 @@ import com.school.api.common.BadRequestException;
 import com.school.api.common.ConflictException;
 import com.school.api.common.NotFoundException;
 import com.school.api.security.audit.AuditService;
+import com.school.api.security.auth.AuthPrincipal;
 import com.school.api.security.permission.Permission;
+import com.school.api.security.permission.PermissionRepository;
 
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,11 +23,21 @@ public class RoleService {
 
     private static final String Admin = "Admin";
 
+    // Permissions that only an administrator may grant to a role
+    private static final Set<String> AdminOnlyPermissions = Set.of(
+            "USER_MANAGE",
+            "ROLE_MANAGE",
+            "SETTINGS_MANAGE",
+            "BACKUP_MANAGE"
+    );
+
     private final RoleRepository repo;
+    private final PermissionRepository permissionRepository;
     private final AuditService auditService;
 
-    public RoleService(RoleRepository repo, AuditService auditService) {
+    public RoleService(RoleRepository repo, PermissionRepository permissionRepository, AuditService auditService) {
         this.repo = repo;
+        this.permissionRepository = permissionRepository;
         this.auditService = auditService;
     }
 
@@ -104,6 +118,7 @@ public class RoleService {
         RoleResponse role = getRole(id);
 
         protectSuperAdmin(role);
+        protectOwnRole(role);
 
         List<Long> permissionIds = request.permissionIds();
 
@@ -120,6 +135,8 @@ public class RoleService {
             throw new BadRequestException(
                     "One or more permission IDs do not exist");
         }
+
+        protectAdminOnlyPermissions(permissionIds);
 
         // Remove previous permissions
         repo.deletePermissions(id);
@@ -171,6 +188,48 @@ public class RoleService {
         return repo.findById(id)
                 .orElseThrow(() ->
                         new NotFoundException("Role not found"));
+    }
+
+    // Prevent a role manager from escalating their own role's permissions
+    private void protectOwnRole(RoleResponse role) {
+        AuthPrincipal principal = currentPrincipal();
+        if (principal != null
+                && role.name().equalsIgnoreCase(principal.roleName())) {
+            throw new ConflictException(
+                    "You cannot change the permissions of your own role");
+        }
+    }
+
+    // Non-admin role managers cannot grant admin-level permissions
+    private void protectAdminOnlyPermissions(List<Long> permissionIds) {
+        AuthPrincipal principal = currentPrincipal();
+        if (principal == null
+                || principal.roleName() == null
+                || principal.roleName().equalsIgnoreCase(Admin)) {
+            return;
+        }
+
+        Set<Long> requested = new LinkedHashSet<>(permissionIds);
+        boolean grantsAdminPermission = permissionRepository.findAll().stream()
+                .filter(permission -> requested.contains(permission.id()))
+                .map(Permission::code)
+                .anyMatch(AdminOnlyPermissions::contains);
+
+        if (grantsAdminPermission) {
+            throw new BadRequestException(
+                    "Only administrators can grant administrative permissions");
+        }
+    }
+
+    private AuthPrincipal currentPrincipal() {
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null
+                || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof AuthPrincipal principal)) {
+            return null;
+        }
+        return principal;
     }
 
     // Protect the built-in Super Admin role

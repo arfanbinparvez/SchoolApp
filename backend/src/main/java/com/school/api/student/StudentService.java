@@ -131,17 +131,18 @@ public class StudentService {
 
     public List<StudentListItem> search(
             String q, Long classId, Long yearId, int limit, int offset) {
-        return search(q, classId, yearId, null, null, null, limit, offset, false);
+        return search(q, classId, yearId, null, null, null, null, null, limit, offset, false);
     }
 
     public List<StudentListItem> search(
             String q, Long classId, Long yearId, String name, String admissionNumber,
             int limit, int offset) {
-        return search(q, classId, yearId, name, admissionNumber, null, limit, offset, false);
+        return search(q, classId, yearId, null, null, name, admissionNumber, null, limit, offset, false);
     }
 
     public List<StudentListItem> search(
-            String q, Long classId, Long yearId, String name, String admissionNumber,
+            String q, Long classId, Long yearId, String grade, String section,
+            String name, String admissionNumber,
             String fatherName, int limit, int offset, boolean includeDiscontinued) {
 
         // When searching discontinued / pass-out students across all sessions,
@@ -157,14 +158,18 @@ public class StudentService {
         int safeLimit = Math.max(1, Math.min(limit, 200));
         int safeOffset = Math.max(0, offset);
 
-        return students.search(q, classId, year, name, admissionNumber, fatherName,
+        return students.search(q, classId, year, grade, section, name, admissionNumber, fatherName,
                 safeLimit, safeOffset, includeDiscontinued);
     }
-
     public long countActive() {
         long yearId = years.currentId()
-                .orElseThrow(() -> new BadRequestException("No current academic year is set"));
+                .orElseThrow(() ->
+                        new BadRequestException("No current academic year is set"));
         return students.countActive(yearId);
+    }
+
+    public Integer findStudentIdByAdmissionNumber(String admissionNumber) {
+        return students.findStudentIdByAdmissionNumber(admissionNumber);
     }
 
     private StudentRow maskSensitiveData(StudentRow student) {

@@ -17,12 +17,17 @@ public class DiscontinuedListController {
         this.service = service;
     }
 
-    // List all discontinued enrollments (with optional dues filter)
+    // List discontinued enrollments with search, class / year / dues filters and pagination.
     @GetMapping
     @PreAuthorize("hasAuthority('PERM_ENROLLMENT_VIEW')")
     public List<DiscontinuationRepository.DiscontinuationListItem> listAllDiscontinued(
-            @RequestParam(required = false) Boolean duesCleared) {
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Long classId,
+            @RequestParam(required = false) Long yearId,
+            @RequestParam(required = false) String duesStatus,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(defaultValue = "0") int offset) {
 
-        return service.listAllDiscontinued(duesCleared);
+        return service.listAllDiscontinued(q, classId, yearId, duesStatus, limit, offset);
     }
 }

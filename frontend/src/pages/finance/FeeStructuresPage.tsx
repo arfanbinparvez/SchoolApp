@@ -1,12 +1,12 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { History, Pencil, Plus } from "lucide-react"
+import { Check, History, Pencil, Plus } from "lucide-react"
 import { PageHeader } from "@/components/layout/AppShell"
 import { Alert, EmptyState, LoadingState } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { DateInput, Field, Input, Select, Textarea } from "@/components/ui/input"
+import { DateInput, Field, Input, Select } from "@/components/ui/input"
 import { Table, TBody, Td, Th, THead } from "@/components/ui/table"
 import { SidePanel } from "@/components/ui/side-panel"
 import {
@@ -19,7 +19,7 @@ import {
   listYears,
   updateFeeStructure,
 } from "@/lib/api"
-import { asBool, classTitle, formatCurrency, formatDate } from "@/lib/format"
+import { asBool, classTitle, formatCurrency, formatDate, todayIso } from "@/lib/format"
 
 type FeeStructure = {
   id: number
@@ -55,9 +55,15 @@ export function FeeStructuresPage() {
 
   // Edit form state
   const [editingId, setEditingId] = useState<number | null>(null)
+  const [savedRowId, setSavedRowId] = useState<number | null>(null)
   const [editAmount, setEditAmount] = useState("")
   const [editEffectiveDate, setEditEffectiveDate] = useState("")
   const [editRemarks, setEditRemarks] = useState("")
+  const [editErrors, setEditErrors] = useState<{
+    amount?: boolean
+    effectiveDate?: boolean
+    remarks?: boolean
+  }>({})
 
   const yearsQuery = useQuery({ queryKey: ["years"], queryFn: listYears })
   const currentYear = (yearsQuery.data ?? []).find((year) => asBool(year.isCurrent, year.current))
@@ -133,27 +139,35 @@ export function FeeStructuresPage() {
         remarks: editRemarks,
       }),
     onSuccess: () => {
-      setEditingId(null)
+      setSavedRowId(editingId)
       setEditAmount("")
       setEditEffectiveDate("")
       setEditRemarks("")
       refreshFeeStructures()
+      // Keep the inline "Saved" confirmation visible briefly, then close the edit form.
+      setTimeout(() => {
+        setEditingId(null)
+        setSavedRowId(null)
+      }, 1500)
     },
   })
 
   const beginEdit = (feeStructure: FeeStructure) => {
     setEditingId(feeStructure.id)
     setEditAmount(String(feeStructure.amount))
-    setEditEffectiveDate("")
+    setEditEffectiveDate(todayIso())
     setEditRemarks("")
+    setEditErrors({})
     updateMutation.reset()
   }
 
   const cancelEdit = () => {
     setEditingId(null)
+    setSavedRowId(null)
     setEditAmount("")
     setEditEffectiveDate("")
     setEditRemarks("")
+    setEditErrors({})
     updateMutation.reset()
   }
 
@@ -420,40 +434,76 @@ export function FeeStructuresPage() {
                 </Td>
                 <Td>
                   {editingId === feeStructure.id ? (
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={editAmount}
-                      onChange={(event) => setEditAmount(event.target.value)}
-                      className="w-24"
-                      autoFocus
-                    />
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[10px] text-slate-500">Amount <span className="text-red-500">*</span></span>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={editAmount}
+                        onChange={(event) => setEditAmount(event.target.value)}
+                        className="w-24"
+                        autoFocus
+                      />
+                      {editErrors.amount && (
+                        <p className="text-[10px] text-red-600">Amount is required</p>
+                      )}
+                      <span className="text-[10px] text-slate-500">Effective date <span className="text-red-500">*</span></span>
+                      <DateInput value={editEffectiveDate} onChange={setEditEffectiveDate} />
+                      {editErrors.effectiveDate && (
+                        <p className="text-[10px] text-red-600">Effective date is required</p>
+                      )}
+                      <span className="text-[10px] text-slate-500">Remarks <span className="text-red-500">*</span></span>
+                      <Input
+                        value={editRemarks}
+                        onChange={(event) => setEditRemarks(event.target.value)}
+                        placeholder="Reason for change"
+                        className="w-32"
+                      />
+                      {editErrors.remarks && (
+                        <p className="text-[10px] text-red-600">Remarks are required</p>
+                      )}
+                    </div>
                   ) : (
                     <span className="tnum font-medium text-slate-900">{formatCurrency(feeStructure.amount)}</span>
                   )}
                 </Td>
                 <Td className="text-right">
-                  <div className="flex justify-end gap-1">
+                  <div className="flex items-end gap-1">
                     {editingId === feeStructure.id ? (
-                      <>
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            if (!editAmount || !editEffectiveDate || !editRemarks) {
-                              updateMutation.reset()
-                              return
-                            }
-                            updateMutation.mutate()
-                          }}
-                          disabled={updateMutation.isPending}
-                        >
-                          {updateMutation.isPending ? "Saving..." : "Save"}
-                        </Button>
-                        <Button size="sm" variant="outline" onClick={cancelEdit}>
-                          Cancel
-                        </Button>
-                      </>
+                      savedRowId === feeStructure.id ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-100">
+                          <Check className="h-3 w-3" /> Saved
+                        </span>
+                      ) : (
+                          <>
+                            <Button
+                              size="sm"
+                              onClick={() => {
+                                const nextErrors: {
+                                  amount?: boolean
+                                  effectiveDate?: boolean
+                                  remarks?: boolean
+                                } = {}
+                                if (!editAmount) nextErrors.amount = true
+                                if (!editEffectiveDate) nextErrors.effectiveDate = true
+                                if (!editRemarks || !editRemarks.trim()) nextErrors.remarks = true
+                                setEditErrors(nextErrors)
+                                if (Object.keys(nextErrors).length > 0) {
+                                  updateMutation.reset()
+                                  return
+                                }
+                                updateMutation.mutate()
+                              }}
+                              disabled={updateMutation.isPending}
+                            >
+                              {updateMutation.isPending ? "Saving..." : "Save"}
+                            </Button>
+                          <Button size="sm" variant="outline" onClick={cancelEdit}>
+                            Cancel
+                          </Button>
+                        </>
+                      )
                     ) : (
                       <>
                         <Button
@@ -483,26 +533,6 @@ export function FeeStructuresPage() {
           </TBody>
         </Table>
       ) : null}
-
-      {editingId !== null && (
-        <Card className="mt-4">
-          <h4 className="text-sm font-semibold">Update details</h4>
-          <div className="mt-3 grid gap-3 md:grid-cols-3">
-            <Field label="Effective date">
-              <DateInput value={editEffectiveDate} onChange={setEditEffectiveDate} required />
-            </Field>
-            <Field label="Remarks">
-              <Textarea
-                value={editRemarks}
-                onChange={(event) => setEditRemarks(event.target.value)}
-                placeholder="Reason for change"
-                rows={2}
-                required
-              />
-            </Field>
-          </div>
-        </Card>
-      )}
 
       <SidePanel
         open={showHistoryPanel}

@@ -37,6 +37,8 @@ public class StudentController {
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Long classId,
             @RequestParam(required = false) Long yearId,
+            @RequestParam(required = false) String grade,
+            @RequestParam(required = false) String section,
             @RequestParam(required = false) String name,
             @RequestParam(required = false) String admissionNumber,
             @RequestParam(required = false) String fatherName,
@@ -44,7 +46,7 @@ public class StudentController {
             @RequestParam(defaultValue = "0") int offset,
             @RequestParam(defaultValue = "false") boolean includeDiscontinued) {
 
-        return service.search(q, classId, yearId, name, admissionNumber, fatherName,
+        return service.search(q, classId, yearId, grade, section, name, admissionNumber, fatherName,
                 limit, offset, includeDiscontinued);
     }
 

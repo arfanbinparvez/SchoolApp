@@ -14,14 +14,8 @@ public record FamilyInput(
         @Size(max = 100)
         String motherName,
 
-        @NotBlank
         String address,
 
-        @NotBlank
-        @Pattern(
-                regexp = "\\d{10}",
-                message = "Contact number must be exactly 10 digits"
-        )
         String contactNumber,
 
         @Pattern(

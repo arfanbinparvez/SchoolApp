@@ -13,7 +13,11 @@ build/
 backups/
 *.class
 data/
+pgdata/
 HELP.md
 start-local.ps1
 .playwright-mcp/
 .continue/
+.idea/
+.devin/
+.playwright-mcp/

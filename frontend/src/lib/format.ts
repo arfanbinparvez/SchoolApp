@@ -52,6 +52,19 @@ export function formatDate(value: string | null | undefined) {
   }).format(date)
 }
 
+/** "November 2026" – used for human-readable charge references. */
+export function formatMonthYear(value: string | null | undefined) {
+  if (!value) return "—"
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T00:00:00`)
+    : new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat("en-IN", {
+    month: "long",
+    year: "numeric",
+  }).format(date)
+}
+
 export function formatDateTime(value: string | null | undefined) {
   if (!value) return "—"
   const date = new Date(value)

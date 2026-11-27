@@ -3,6 +3,8 @@ package com.school.api.student.enrollment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -169,20 +171,74 @@ public class EnrollmentRepository {
             Integer enrollmentId,
             EnrollmentUpdate request
     ) {
-        jdbc.sql("""
+        List<String> setClauses = new ArrayList<>();
+        setClauses.add("roll_number = :rollNumber");
+        setClauses.add("concession_amount = :concessionAmount");
+        setClauses.add("concession_reason = :concessionReason");
+        setClauses.add("concession_frequency = :concessionFrequency");
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("rollNumber", request.rollNumber());
+        params.put("concessionAmount", request.concessionAmount());
+        params.put("concessionReason", request.concessionReason());
+        params.put("concessionFrequency", request.concessionFrequency());
+
+        if (request.classId() != null) {
+            setClauses.add("class_id = :classId");
+            params.put("classId", request.classId());
+        }
+
+        if (request.academicYearId() != null) {
+            setClauses.add("academic_year_id = :academicYearId");
+            params.put("academicYearId", request.academicYearId());
+        }
+
+        String sql = """
                 UPDATE enrollment
-                SET roll_number = :rollNumber,
-                    concession_amount = :concessionAmount,
-                    concession_reason = :concessionReason,
-                    concession_frequency = :concessionFrequency
+                SET %s
                 WHERE id = :id
                   AND status = 'ACTIVE'
+                """.formatted(String.join(",\n                ", setClauses));
+
+        params.put("id", enrollmentId);
+
+        jdbc.sql(sql)
+                .params(params)
+                .update();
+    }
+
+    public void insertMovement(
+            Integer enrollmentId,
+            Integer academicYearId,
+            Integer fromClassId,
+            Integer toClassId,
+            Integer fromRollNumber,
+            Integer toRollNumber,
+            LocalDate movementDate,
+            String movementType,
+            String reason
+    ) {
+        jdbc.sql("""
+                INSERT INTO enrollment_movement (
+                    enrollment_id, academic_year_id, from_class_id, to_class_id,
+                    from_roll_number, to_roll_number, movement_date,
+                    movement_type, reason
+                )
+                VALUES (
+                    :enrollmentId, :academicYearId, :fromClassId, :toClassId,
+                    :fromRollNumber, :toRollNumber, :movementDate,
+                    :movementType, :reason
+                )
                 """)
-                .param("rollNumber", request.rollNumber())
-                .param("concessionAmount", request.concessionAmount())
-                .param("concessionReason", request.concessionReason())
-                .param("concessionFrequency", request.concessionFrequency())
-                .param("id", enrollmentId)
+                .param("enrollmentId", enrollmentId)
+                .param("academicYearId", academicYearId)
+                .param("fromClassId", fromClassId)
+                .param("toClassId", toClassId)
+                .param("fromRollNumber", fromRollNumber)
+                .param("toRollNumber", toRollNumber)
+                .param("movementDate", movementDate)
+                .param("movementType", movementType)
+                .param("reason", reason)
                 .update();
     }
 
@@ -345,6 +401,7 @@ public class EnrollmentRepository {
                 FROM enrollment
                 WHERE student_id = :studentId
                   AND academic_year_id = :yearId
+                  AND status = 'ACTIVE'
                 """)
                 .param("studentId", studentId)
                 .param("yearId", yearId)
@@ -568,5 +625,61 @@ public class EnrollmentRepository {
                 ))
                 .list();
     }
+
+    public List<MovementView> findMovementsByStudent(Integer studentId) {
+
+        return jdbc.sql("""
+                SELECT
+                    em.id,
+                    em.movement_date AS movementDate,
+                    em.movement_type AS movementType,
+                    em.reason,
+                    em.from_class_id AS fromClassId,
+                    em.to_class_id AS toClassId,
+                    em.from_roll_number AS fromRollNumber,
+                    em.to_roll_number AS toRollNumber,
+                    c_from.grade AS fromGrade,
+                    c_from.section AS fromSection,
+                    c_to.grade AS toGrade,
+                    c_to.section AS toSection
+                FROM enrollment_movement em
+                JOIN enrollment e ON e.id = em.enrollment_id
+                JOIN class c_from ON c_from.id = em.from_class_id
+                JOIN class c_to ON c_to.id = em.to_class_id
+                WHERE e.student_id = :studentId
+                ORDER BY em.movement_date DESC, em.created_at DESC
+                """)
+                .param("studentId", studentId)
+                .query((rs, rowNum) -> new MovementView(
+                        rs.getInt("id"),
+                        rs.getDate("movementDate") != null ? rs.getDate("movementDate").toLocalDate() : null,
+                        rs.getString("movementType"),
+                        rs.getString("reason"),
+                        rs.getInt("fromClassId"),
+                        rs.getInt("toClassId"),
+                        rs.getInt("fromRollNumber"),
+                        rs.getInt("toRollNumber"),
+                        rs.getString("fromGrade"),
+                        rs.getString("fromSection"),
+                        rs.getString("toGrade"),
+                        rs.getString("toSection")
+                ))
+                .list();
+    }
+
+    public record MovementView(
+            Integer id,
+            java.time.LocalDate movementDate,
+            String movementType,
+            String reason,
+            Integer fromClassId,
+            Integer toClassId,
+            Integer fromRollNumber,
+            Integer toRollNumber,
+            String fromGrade,
+            String fromSection,
+            String toGrade,
+            String toSection
+    ) {}
 }
 

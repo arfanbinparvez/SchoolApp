@@ -7,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
@@ -15,9 +17,12 @@ public class DuesService {
     private static final BigDecimal ZERO = new BigDecimal("0.00");
 
     private final FinanceRepository repo;
+    private final StudentPreviousBalanceRepository previousBalanceRepository;
 
-    public DuesService(FinanceRepository repo) {
+    public DuesService(FinanceRepository repo,
+                       StudentPreviousBalanceRepository previousBalanceRepository) {
         this.repo = repo;
+        this.previousBalanceRepository = previousBalanceRepository;
     }
 
     @Transactional(readOnly = true)
@@ -77,13 +82,16 @@ public class DuesService {
         BigDecimal paymentConcessions = repo.findPayments(enrollmentId, date).stream()
                 .map(p -> p.concessionAmount() != null ? p.concessionAmount() : ZERO)
                 .reduce(ZERO, BigDecimal::add);
-        BigDecimal concession = money(enrollment.concessionAmount())
-                .add(paymentConcessions);
+
+        BigDecimal enrollmentConcession = money(enrollment.concessionAmount());
+        BigDecimal concessionToApply = concessionToApply(enrollment, enrollmentConcession, date);
+
+        BigDecimal concession = concessionToApply.add(paymentConcessions);
 
         BigDecimal balance = money(balances.stream()
                 .map(FinanceResponse.FeeKindBalance::balance)
                 .reduce(ZERO, BigDecimal::add)
-                .subtract(money(enrollment.concessionAmount())));
+                .subtract(concessionToApply));
 
         BigDecimal outstanding =
                 balance.signum() > 0 ? balance : ZERO;
@@ -113,12 +121,18 @@ public class DuesService {
         FinanceResponse.EnrollmentInfo enrollment =
                 requireEnrollment(enrollmentId);
 
+        BigDecimal previousAmount = previousBalanceRepository.findPreviousBalance(enrollment.studentId())
+                .orElse(ZERO);
+        BigDecimal previousPaid = previousBalanceRepository.findPaymentsTowardPreviousBalance(enrollment.studentId());
+        BigDecimal previousRemaining = previousAmount.subtract(previousPaid).max(ZERO);
+
         return new FinanceResponse.Statement(
                 enrollment,
                 date,
                 repo.findCharges(enrollmentId, date),
                 repo.findPayments(enrollmentId, date),
-                calculateDues(enrollmentId, date)
+                calculateDues(enrollmentId, date),
+                new FinanceResponse.PreviousBalanceInfo(previousAmount, previousPaid, previousRemaining)
         );
     }
 
@@ -131,13 +145,38 @@ public class DuesService {
     }
 
     private LocalDate safeDate(LocalDate date) {
-        return date == null ? LocalDate.now() : date;
+        return date == null ? LocalDate.now(ZoneId.of("Asia/Kolkata")) : date;
     }
 
     private BigDecimal money(BigDecimal value) {
         return value == null
                 ? ZERO
                 : value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal concessionToApply(
+            FinanceResponse.EnrollmentInfo enrollment,
+            BigDecimal enrollmentConcession,
+            LocalDate date) {
+
+        if (enrollmentConcession == null || enrollmentConcession.signum() <= 0) {
+            return ZERO;
+        }
+
+        String frequency = enrollment.concessionFrequency();
+        if ("monthly".equalsIgnoreCase(frequency)) {
+            LocalDate yearStart = enrollment.academicYearStartDate();
+            long months = yearStart != null
+                    ? ChronoUnit.MONTHS.between(yearStart.withDayOfMonth(1), date.withDayOfMonth(1)) + 1
+                    : 1;
+            if (months < 1) {
+                months = 1;
+            }
+            return enrollmentConcession.multiply(BigDecimal.valueOf(months));
+        }
+
+        // one_time, annually, yearly, or null -> apply once
+        return enrollmentConcession;
     }
 }
 

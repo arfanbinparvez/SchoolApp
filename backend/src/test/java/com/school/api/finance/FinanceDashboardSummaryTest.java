@@ -16,7 +16,7 @@ class FinanceDashboardSummaryTest {
                 new BigDecimal("9300.00"),
                 new BigDecimal("3200.00"),
                 new BigDecimal("3200.00"),
-                new BigDecimal("74.40")
+                new BigDecimal("74.40"), null
         );
 
         assertNotNull(summary);

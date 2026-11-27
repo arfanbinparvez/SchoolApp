@@ -299,8 +299,8 @@ export function DiscontinuedStudentDetailPage() {
             <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
               <Info label={isPassOut ? "Passed out on" : "Discontinued on"} value={formatDate(discontinuation.discontinuationDate)} />
               <Info label="Dues status" value={finance ? (finance.dues.outstandingDues > 0 ? "PENDING" : "CLEARED") : discontinuation.duesStatus} />
-              <Info label="Dues cleared" value={discontinuation.duesCleared ? "Yes" : "No"} />
-              <Info label="Dues amount" value={formatCurrency(Number(discontinuation.duesAmount))} />
+              <Info label="Dues amount" value={finance ? formatCurrency(finance.dues.outstandingDues) : formatCurrency(Number(discontinuation.duesAmount))} />
+              <Info label="Dues at exit" value={formatCurrency(Number(discontinuation.duesAmount))} />
             </div>
             <h3 className="mt-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-slate-500"> Discontinuation Reason</h3>
             <p className="mt-2 text-[13px] text-slate-700">{discontinuation.reason}</p>
@@ -440,7 +440,7 @@ export function DiscontinuedStudentDetailPage() {
         {isPassOut ? (
           <div className="mb-3 rounded-lg bg-rose-50 border border-rose-200 p-3">
             <p className="text-[12px] text-rose-800">
-              <strong>Warning:</strong> This student is a pass-out. Reactivating is not advised — it will restore them as an active student in the current session. Proceed only if this is intentional.
+              <strong>Warning:</strong> This student is a pass-out. Reactivating is not advised; it will restore them as an active student in the current session. Proceed only if this is intentional.
             </p>
           </div>
         ) : null}
@@ -593,8 +593,8 @@ export function DiscontinuedStudentDetailPage() {
             ) : null}
           </div>
 
-          <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mt-2">
-            <p className="text-[12px] text-blue-800">
+          <div className="bg-teal-50 border border-teal-200 rounded-lg p-3 mt-2">
+            <p className="text-[12px] text-teal-800">
               <strong>Note:</strong> Reactivating will restore the enrollment to ACTIVE status.
               The student will once again appear in class rosters and student lists.
             </p>

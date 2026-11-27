@@ -1,7 +1,6 @@
 package com.school.api.student.promotion;
 
-import com.school.api.finance.FinanceRepository;
-import com.school.api.finance.FinanceResponse;
+import com.school.api.academic.year.AcademicYearRepository;
 import com.school.api.security.audit.AuditService;
 import com.school.api.student.discontinuation.DiscontinuationRequest;
 import com.school.api.student.discontinuation.DiscontinuationService;
@@ -18,7 +17,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,25 +31,25 @@ public class PromotionService {
     private final DiscontinuationService discontinuationService;
     private final AuditService auditService;
     private final StudentRouteRepository studentRouteRepository;
-    private final FinanceRepository financeRepository;
+    private final AcademicYearRepository academicYearRepository;
 
     public PromotionService(
             PromotionRepository repo,
             DiscontinuationService discontinuationService,
             AuditService auditService,
             StudentRouteRepository studentRouteRepository,
-            FinanceRepository financeRepository) {
+            AcademicYearRepository academicYearRepository) {
         this.repo = repo;
         this.discontinuationService = discontinuationService;
         this.auditService = auditService;
         this.studentRouteRepository = studentRouteRepository;
-        this.financeRepository = financeRepository;
+        this.academicYearRepository = academicYearRepository;
     }
 
     @Transactional(readOnly = true)
     public PromotionResponse preview(PromotionRequest request) {
         Plan plan = buildPlan(request);
-        return toResponse(plan, 0, request.graduationDate());
+        return toResponse(plan, false, request.graduationDate());
     }
 
     @Transactional
@@ -118,7 +116,7 @@ public class PromotionService {
                         student.source().sourceEnrollmentId(),
                         new DiscontinuationRequest(
                                 exitDate,
-                                "Passed out student in academic "
+                                "Passed out student in academic year"
                                         + plan.sourceYear().name(),
                                 remarks,
                                 false
@@ -158,14 +156,18 @@ public class PromotionService {
                         student.source().sourceEnrollmentId(),
                         promotedEnrollmentId,
                         plan.destinationYear().startDate(),
+                        plan.sourceYear().id(),
+                        plan.destinationYear().id(),
                         "Promoted from previous enrollment " + student.source().sourceEnrollmentId()
                 );
 
-                carryForwardOutstandingDuesIfAny(
+                repo.closePromotedEnrollment(student.source().sourceEnrollmentId());
+                auditService.record(
+                        "UPDATE",
+                        "enrollment",
                         student.source().sourceEnrollmentId(),
-                        promotedEnrollmentId,
-                        plan.destinationYear().startDate(),
-                        "Carry-forward due from previous enrollment " + student.source().sourceEnrollmentId()
+                        null,
+                        "{\"old_status\":\"ACTIVE\",\"new_status\":\"CLOSED\"}"
                 );
 
                 nextRollNumbers.put(classId, nextRoll + 1);
@@ -173,29 +175,9 @@ public class PromotionService {
             }
         }
 
-        int feeStructuresCopied = copyFeeStructures(plan, request);
-        PromotionResponse response = toResponse(
-                plan,
-                feeStructuresCopied,
-                request.graduationDate()
-        );
+        academicYearRepository.makeCurrent(plan.destinationYear().id().longValue());
 
-        return new PromotionResponse(
-                response.sourceAcademicYearId(),
-                response.sourceAcademicYear(),
-                response.destinationAcademicYearId(),
-                response.destinationAcademicYear(),
-                response.graduationDate(),
-                response.totalSourceStudents(),
-                promoted,
-                graduated,
-                response.excluded(),
-                response.manualAssignmentRequired(),
-                response.alreadyEnrolled(),
-                feeStructuresCopied,
-                true,
-                response.students()
-        );
+        return toResponse(plan, true, request.graduationDate());
     }
 
     private Plan buildPlan(PromotionRequest request) {
@@ -236,6 +218,7 @@ public class PromotionService {
                 repo.findActiveStudents(sourceYear.id());
 
         Map<Integer, Integer> classMappings = new LinkedHashMap<>();
+        Set<Integer> destinationClassIds = new HashSet<>();
 
         for (PromotionRequest.ClassMapping mapping :
                 safe(request.classMappings())) {
@@ -244,6 +227,13 @@ public class PromotionService {
                     mapping.destinationClassId()) != null) {
                 throw badRequest(
                         "A source class has been mapped more than once"
+                );
+            }
+
+            if (!destinationClassIds.add(mapping.destinationClassId())) {
+                throw badRequest(
+                        "Destination class " + mapping.destinationClassId()
+                                + " is already mapped from another source class"
                 );
             }
 
@@ -603,6 +593,8 @@ public class PromotionService {
             Integer sourceEnrollmentId,
             Integer destinationEnrollmentId,
             LocalDate startDate,
+            Integer sourceYearId,
+            Integer destinationYearId,
             String reason) {
 
         StudentRouteResponse currentRoute = studentRouteRepository
@@ -620,6 +612,13 @@ public class PromotionService {
                 reason
         );
 
+        repo.copyRouteFares(
+                currentRoute.routeId(),
+                currentRoute.routeId(),
+                sourceYearId,
+                destinationYearId
+        );
+
         auditService.record(
                 "INSERT",
                 "student_route",
@@ -629,81 +628,9 @@ public class PromotionService {
         );
     }
 
-    private void carryForwardOutstandingDuesIfAny(
-            Integer sourceEnrollmentId,
-            Integer destinationEnrollmentId,
-            LocalDate startDate,
-            String remarks) {
-
-        List<FinanceResponse.FeeKindBalance> balances = financeRepository.findFeeKindBalances(
-                sourceEnrollmentId.longValue(),
-                LocalDate.now()
-        );
-
-        for (FinanceResponse.FeeKindBalance balance : balances) {
-            if (balance.balance() == null || balance.balance().signum() <= 0) {
-                continue;
-            }
-
-            financeRepository.insertCharge(
-                    destinationEnrollmentId.longValue(),
-                    balance.feeKindId(),
-                    null,
-                    null,
-                    "PROMOTION_CARRY_FORWARD:" + sourceEnrollmentId + ":" + balance.feeKindId(),
-                    balance.balance(),
-                    startDate,
-                    remarks
-            );
-        }
-    }
-
-    private int copyFeeStructures(Plan plan, PromotionRequest request) {
-        Set<String> copiedPairs = new LinkedHashSet<>();
-        int totalCopied = 0;
-
-        // Copy structures for all class mappings.
-        for (PromotionRequest.ClassMapping mapping :
-                safe(request.classMappings())) {
-            String key = mapping.sourceClassId()
-                    + ":" + mapping.destinationClassId();
-
-            if (copiedPairs.add(key)) {
-                totalCopied += repo.copyFeeStructures(
-                        mapping.sourceClassId(),
-                        mapping.destinationClassId(),
-                        plan.sourceYear().id(),
-                        plan.destinationYear().id()
-                );
-            }
-        }
-
-        // Also copy structures for individual student destination assignments.
-        for (StudentPlan student : plan.students()) {
-            if (!"PROMOTE".equals(student.decision())) {
-                continue;
-            }
-
-            Integer sourceClassId = student.source().sourceClassId();
-            Integer destinationClassId = student.destinationClassId();
-            String key = sourceClassId + ":" + destinationClassId;
-
-            if (copiedPairs.add(key)) {
-                totalCopied += repo.copyFeeStructures(
-                        sourceClassId,
-                        destinationClassId,
-                        plan.sourceYear().id(),
-                        plan.destinationYear().id()
-                );
-            }
-        }
-
-        return totalCopied;
-    }
-
     private PromotionResponse toResponse(
             Plan plan,
-            int feeStructuresCopied,
+            boolean remindToDefineClassStructures,
             LocalDate requestedGraduationDate) {
 
         List<PromotionResponse.StudentDecision> students =
@@ -747,7 +674,7 @@ public class PromotionService {
                 excluded,
                 manual,
                 alreadyEnrolled,
-                feeStructuresCopied,
+                remindToDefineClassStructures,
                 plan.readyToConfirm(),
                 students
         );

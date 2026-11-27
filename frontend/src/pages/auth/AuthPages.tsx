@@ -24,7 +24,7 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle: str
         animate={{ opacity: 1, y: 0 }}
         className="relative z-10 w-full max-w-md rounded-3xl border border-white/70 bg-white/90 p-8 shadow-[0_24px_80px_rgba(15,23,42,0.18)] backdrop-blur-md"
       >
-        <p className="text-xs font-semibold uppercase tracking-[0.28em] text-teal-700">SchoolApp</p>
+        <p className="text-xs font-semibold tracking-[0.28em] text-teal-700">School Record Management System</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">{title}</h1>
         <p className="mt-2 text-sm text-slate-600">{subtitle}</p>
         <div className="mt-8">{children}</div>

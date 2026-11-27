@@ -33,15 +33,15 @@ class PaymentServiceTest {
         service = new PaymentService(repository, auditService);
         when(repository.lockEnrollmentForPayment(101L)).thenReturn(Optional.of(101L));
         when(repository.findEnrollment(101L)).thenReturn(Optional.of(new FinanceResponse.EnrollmentInfo(
-                101L, 55L, "Student", "ADM-55", 2026L, "2026-27", 9L,
-                "10", "A", BigDecimal.ZERO, "ACTIVE"
+                101L, 55L, "Student", "ADM-55", 2026L, "2026-27", LocalDate.of(2026, 4, 1), 9L,
+                "10", "A", BigDecimal.ZERO, null, "ACTIVE"
         )));
     }
 
     @Test
     void createPayment_allowsAccumulatedDuesForMatchingFeeKind() {
         FinanceRequest.CreatePayment request = payment(3L, "3000.00");
-        when(repository.findFeeKind(3L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(3L, "monthly", true)));
+        when(repository.findFeeKind(3L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(3L, "Tuition", "monthly", true)));
         when(repository.findFeeKindBalances(101L, request.paidOn())).thenReturn(List.of(
                 balance(3L, "Tuition", "6000.00", "3000.00", BigDecimal.ZERO, "3000.00"),
                 balance(7L, "Transport", "2000.00", "1000.00", BigDecimal.ZERO, "1000.00")
@@ -62,7 +62,7 @@ class PaymentServiceTest {
     @Test
     void createPayment_rejectsFeeKindWithoutOutstandingCharges() {
         FinanceRequest.CreatePayment request = payment(2L, "500.00");
-        when(repository.findFeeKind(2L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(2L, "yearly", true)));
+        when(repository.findFeeKind(2L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(2L, "Annual Fee", "yearly", true)));
         when(repository.findFeeKindBalances(101L, request.paidOn())).thenReturn(List.of(
                 balance(3L, "Tuition", "1000.00", "0.00", BigDecimal.ZERO, "1000.00"),
                 balance(7L, "Transport", "1000.00", "0.00", BigDecimal.ZERO, "1000.00")
@@ -75,7 +75,7 @@ class PaymentServiceTest {
     @Test
     void createPayment_rejectsAmountAboveMatchingFeeKindBalance() {
         FinanceRequest.CreatePayment request = payment(3L, "1000.01");
-        when(repository.findFeeKind(3L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(3L, "monthly", true)));
+        when(repository.findFeeKind(3L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(3L, "Tuition", "monthly", true)));
         when(repository.findFeeKindBalances(101L, request.paidOn())).thenReturn(List.of(
                 balance(3L, "Tuition", "1000.00", "0.00", BigDecimal.ZERO, "1000.00")
         ));
@@ -87,7 +87,7 @@ class PaymentServiceTest {
     @Test
     void createPayment_allowsZeroConcessionWithoutReason() {
         FinanceRequest.CreatePayment request = payment(3L, "3000.00");
-        when(repository.findFeeKind(3L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(3L, "monthly", true)));
+        when(repository.findFeeKind(3L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(3L, "Tuition", "monthly", true)));
         when(repository.findFeeKindBalances(101L, request.paidOn())).thenReturn(List.of(
                 balance(3L, "Tuition", "6000.00", "3000.00", BigDecimal.ZERO, "3000.00"),
                 balance(7L, "Transport", "2000.00", "1000.00", BigDecimal.ZERO, "1000.00")
@@ -111,7 +111,7 @@ class PaymentServiceTest {
                 101L, 3L, new BigDecimal("3000.00"), LocalDate.of(2026, 11, 5),
                 "RCPT-3", "cash", null, new BigDecimal("500.00"), null
         );
-        when(repository.findFeeKind(3L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(3L, "monthly", true)));
+        when(repository.findFeeKind(3L)).thenReturn(Optional.of(new FinanceRepository.FeeKindData(3L, "Tuition", "monthly", true)));
         when(repository.findFeeKindBalances(101L, request.paidOn())).thenReturn(List.of(
                 balance(3L, "Tuition", "6000.00", "3000.00", BigDecimal.ZERO, "3000.00")
         ));
