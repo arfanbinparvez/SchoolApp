@@ -158,7 +158,7 @@ export function AdmissionsPage({ defaultMode = "new", variant = "admission" }: A
         academicYearId: Number(yearId),
         concessionAmount: Number(concessionAmount),
         concessionReason: concessionReason || undefined,
-        concessionFrequency: "monthly",
+        concessionFrequency: concessionFrequency || undefined,
       }
       if (rollNumber) payload.rollNumber = Number(rollNumber)
 

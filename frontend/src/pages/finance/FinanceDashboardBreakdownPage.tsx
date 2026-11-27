@@ -398,7 +398,7 @@ export function FinanceDashboardBreakdownPage() {
               })}
               <tr className="font-semibold border-t border-slate-200">
                 <td colSpan={2} className="px-3 py-2.5 align-middle text-slate-700 text-right">
-                  Grand total
+                  Grand total (selected year)
                 </td>
                 <td className="px-3 py-2.5 align-middle text-slate-700 tnum text-right">
                   {formatMoney(total)}
