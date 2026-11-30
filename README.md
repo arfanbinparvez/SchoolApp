@@ -17,8 +17,8 @@ A school management backend built with Spring Boot and PostgreSQL. Handles stude
 1. Copy `backend/.env.example` to `backend/.env` and fill in your own database connection details:
 
 ```
-DB_URL=jdbc:postgresql://127.0.0.1:5432/school_dev
-DB_USER=school_app
+DB_URL=jdbc_database_connection_url
+DB_USER=your_db_role
 DB_PASSWORD=your_local_password
 ```
 
