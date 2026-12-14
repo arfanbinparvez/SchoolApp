@@ -5,6 +5,7 @@ A school management backend built with Spring Boot and PostgreSQL. Handles stude
 ## Tech stack
 
 - Java 21
+- React + Vite
 - Spring Boot 4.1.1
 - Spring Security
 - Spring JDBC with HikariCP
