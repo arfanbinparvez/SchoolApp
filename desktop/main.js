@@ -9,7 +9,7 @@ const IS_PACKAGED = app.isPackaged;
 const ROOT = path.join(__dirname, '..');
 const DESK = __dirname;
 
-// Packaged builds ship companion files (runtime, jar, db scripts, frontend
+// Packaged builds ship companion files (runtime, jar, frontend
 // dist) via electron-builder extraResources under process.resourcesPath.
 // In dev, RESOURCES is the repo root and the same relative layout is used.
 const RESOURCES = IS_PACKAGED ? process.resourcesPath : ROOT;
@@ -22,8 +22,7 @@ const DATA_DIR = path.join(USER_DATA, 'data');
 const LOG_DIR = path.join(DATA_DIR, 'logs');
 const DIST_DIR = assetPath('frontend', 'dist');
 const BACKEND_DIR = assetPath('backend');
-const DB_DIR = assetPath('db');
-const API_JAR = path.join(BACKEND_DIR, 'target', 'api-0.0.1-SNAPSHOT.jar');
+const API_JAR = path.join(BACKEND_DIR, 'api.jar');
 
 const API_PORT = 8080;
 const WEB_PORT = 47820;
@@ -36,9 +35,10 @@ function firstExisting(...candidates) {
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
+const BUNDLED_JAVA = assetPath('runtime', 'jre', 'bin', 'java.exe');
 const JAVA =
   firstExisting(
-    assetPath('runtime', 'jre', 'bin', 'java.exe'),
+    BUNDLED_JAVA,
     'C:\\Program Files\\Java\\jdk-21\\bin\\java.exe',
     'C:\\Program Files\\Java\\jdk-17\\bin\\java.exe',
     'C:\\Program Files\\Java\\jdk-11\\bin\\java.exe'
@@ -75,16 +75,16 @@ function readDotEnv(file) {
 }
 
 const envFile = readDotEnv(path.join(BACKEND_DIR, '.env'));
-const dbName = envFile.DB_NAME || process.env.DB_NAME || 'school_dev';
+const dbName = (!IS_PACKAGED && process.env.DB_NAME) || envFile.DB_NAME || 'school_dev';
 // In managed mode the app owns its cluster on PG_PORT, so DB_URL defaults to
 // it; .env / process.env DB_URL still wins when set explicitly.
 const DB_URL =
-  process.env.DB_URL ||
+  (!IS_PACKAGED && process.env.DB_URL) ||
   (PG_MANAGED
     ? `jdbc:postgresql://127.0.0.1:${PG_PORT}/${dbName}`
     : envFile.DB_URL || `jdbc:postgresql://127.0.0.1:5432/${dbName}`);
-const DB_USER = process.env.DB_USER || envFile.DB_USER || 'school_app';
-const DB_PASSWORD = process.env.DB_PASSWORD || envFile.DB_PASSWORD || '123';
+const DB_USER = (!IS_PACKAGED && process.env.DB_USER) || envFile.DB_USER || 'school_app';
+const DB_PASSWORD = (!IS_PACKAGED && process.env.DB_PASSWORD) || envFile.DB_PASSWORD || '123';
 
 // --- Process helpers ----------------------------------------------------
 
@@ -118,10 +118,19 @@ function startBackend() {
     DB_PASSWORD
   };
 
+  if (PG_BIN) {
+    env.PG_DUMP = path.join(PG_BIN, 'pg_dump.exe');
+    env.PG_RESTORE = path.join(PG_BIN, 'pg_restore.exe');
+    env.PSQL = path.join(PG_BIN, 'psql.exe');
+  }
+
   if (fs.existsSync(API_JAR)) {
     apiLogFd = logStream('api.log');
-    apiProcess = spawn(JAVA, ['-jar', API_JAR], {
-      cwd: BACKEND_DIR,
+    const args = [];
+    if (PG_BIN) args.push(`-Dpg.bin.dir=${PG_BIN}`);
+    args.push('-jar', API_JAR);
+    apiProcess = spawn(JAVA, args, {
+      cwd: IS_PACKAGED ? USER_DATA : BACKEND_DIR,
       env,
       stdio: ['ignore', apiLogFd, apiLogFd],
       windowsHide: true
@@ -213,28 +222,6 @@ async function ensureDatabase() {
     ]);
   }
 
-  await ensureSchema();
-}
-
-// Applies db/*.sql on first launch only. Numeric migrations run in order,
-// security_schema.sql last (it depends on role/app_user from earlier files).
-async function ensureSchema() {
-  const check = await psqlAs(DB_USER, dbName, [
-    '-tAc', "SELECT to_regclass('public.family')"
-  ]);
-  if (check.stdout.trim()) return; // schema already present
-
-  const files = fs
-    .readdirSync(DB_DIR)
-    .filter((f) => /^\d+_.*\.sql$/.test(f))
-    .sort();
-  if (fs.existsSync(path.join(DB_DIR, 'security_schema.sql'))) {
-    files.push('security_schema.sql');
-  }
-
-  for (const file of files) {
-    await psqlAs(DB_USER, dbName, ['-f', path.join(DB_DIR, file)]);
-  }
 }
 
 async function startDatabase() {
@@ -266,7 +253,7 @@ function checkTcp(host, port, timeoutMs = 3000) {
 
 async function waitForApi(timeoutMs) {
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  while (!shuttingDown && Date.now() < deadline) {
     try {
       const res = await fetch(`http://127.0.0.1:${API_PORT}/api/auth/setup-status`);
       if (res.ok) return true;
@@ -305,6 +292,7 @@ let webServer = null;
 let webPort = null;
 let shuttingDown = false;
 let booting = false;
+let bootTask = null;
 
 function abortIfClosing() {
   if (shuttingDown) throw new Error('__closing__');
@@ -328,6 +316,19 @@ async function boot() {
   shuttingDown = false;
 
   try {
+    if (IS_PACKAGED) {
+      const requiredFiles = [
+        BUNDLED_JAVA,
+        path.join(assetPath('runtime', 'pgsql', 'bin'), 'pg_ctl.exe'),
+        API_JAR,
+        path.join(DIST_DIR, 'index.html')
+      ];
+      const missingFiles = requiredFiles.filter((file) => !fs.existsSync(file));
+      if (missingFiles.length) {
+        throw new Error(`The installation is missing required app files: ${missingFiles.join(', ')}`);
+      }
+    }
+
     sendStatus('Starting database…');
     await startDatabase();
     abortIfClosing();
@@ -350,7 +351,7 @@ async function boot() {
     const ready = await waitForApi(120000);
     abortIfClosing();
     if (!ready) {
-      throw new Error('The backend did not become ready in time. See desktop/data/logs/api.log for details.');
+      throw new Error(`The backend did not become ready in time. Check ${path.join(LOG_DIR, 'api.log')} for details.`);
     }
 
     // When the Vite dev server is running, load it so frontend source edits
@@ -380,8 +381,16 @@ async function boot() {
   }
 }
 
+function startBoot() {
+  bootTask = boot().finally(() => {
+    bootTask = null;
+  });
+  return bootTask;
+}
+
 async function shutdown() {
   shuttingDown = true;
+  if (bootTask) await bootTask.catch(() => {});
   await stopBackend();
   if (webServer) {
     webServer.closeAllConnections?.();
@@ -426,16 +435,7 @@ function createWindow() {
     e.preventDefault();
     shuttingDown = true;
     win.webContents.send('closing');
-
-    // Give the renderer a chance to create a backup before quitting. If it
-    // never responds (e.g. the app is still booting), quit anyway.
-    const finish = () => shutdown().finally(() => app.quit());
-    const timer = setTimeout(finish, 180000);
-    ipcMain.once('exit-backup-done', () => {
-      clearTimeout(timer);
-      finish();
-    });
-    win.webContents.send('exit-backup-prompt');
+    shutdown().finally(() => app.quit());
   });
 
   win.on('closed', () => {
@@ -459,11 +459,11 @@ if (!gotLock) {
   app.whenReady().then(() => {
     fs.mkdirSync(LOG_DIR, { recursive: true });
     createWindow();
-    boot();
+    startBoot();
   });
 
   ipcMain.on('retry-startup', () => {
-    shutdown().finally(boot);
+    shutdown().finally(startBoot);
   });
 
   ipcMain.handle('pick-backup-folder', async () => {

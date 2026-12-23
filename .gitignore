@@ -3,6 +3,8 @@ target/
 dist/
 build/
 /runtime/
+/desktop/packaging/resources/
+/desktop/release/
 .idea/
 .vscode/
 .env

@@ -41,6 +41,12 @@ npm install
 npm run dev -- --host 0.0.0.0
 ```
 
+## Windows desktop installer
+
+The Electron desktop app can bundle its own Temurin Java 21 runtime and PostgreSQL 18 runtime. It starts those services with the desktop app, keeps its database under the current Windows user's app-data directory, and shuts the services down when the app closes.
+
+From `desktop`, run `npm install` once and then `npm run dist:win`. The build downloads the portable runtimes from Adoptium and EDB, builds the frontend and Spring Boot JAR, and creates an NSIS installer under `desktop/release`. Installing it creates Start menu and desktop shortcuts; launch School App from either shortcut. Node.js 22.12+, Java 21/JDK, and network access are needed on the build machine. The installed app does not require Node.js, Java, or PostgreSQL to be installed separately.
+
 ## Database migrations
 
 Migrations are versioned SQL files in `backend/src/main/resources/db/migration/`:
