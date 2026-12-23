@@ -9,7 +9,7 @@ const IS_PACKAGED = app.isPackaged;
 const ROOT = path.join(__dirname, '..');
 const DESK = __dirname;
 
-// Packaged builds ship companion files (runtime, jar, frontend
+// Packaged builds ship companion files (jar, frontend
 // dist) via electron-builder extraResources under process.resourcesPath.
 // In dev, RESOURCES is the repo root and the same relative layout is used.
 const RESOURCES = IS_PACKAGED ? process.resourcesPath : ROOT;
@@ -28,32 +28,62 @@ const API_PORT = 8080;
 const WEB_PORT = 47820;
 
 // --- Runtime resolution -------------------------------------------------
-// Prefer bundled portable runtimes (runtime/jre, runtime/pgsql) when they
-// exist; otherwise fall back to the tools installed on this machine.
+// Prefer locally installed runtimes. Bundled portable runtimes are only a
+// fallback for development/test builds and are never started when local
+// installations are available.
 
 function firstExisting(...candidates) {
   return candidates.find((p) => fs.existsSync(p)) || null;
 }
 
 const BUNDLED_JAVA = assetPath('runtime', 'jre', 'bin', 'java.exe');
-const JAVA =
-  firstExisting(
-    BUNDLED_JAVA,
-    'C:\\Program Files\\Java\\jdk-21\\bin\\java.exe',
-    'C:\\Program Files\\Java\\jdk-17\\bin\\java.exe',
-    'C:\\Program Files\\Java\\jdk-11\\bin\\java.exe'
-  ) || 'java';
+const BUNDLED_PG_BIN = assetPath('runtime', 'pgsql', 'bin');
 
-const PG_BIN = firstExisting(
-  assetPath('runtime', 'pgsql', 'bin'),
+function installedJavaCandidates() {
+  const candidates = [];
+  if (process.env.JAVA_HOME) candidates.push(path.join(process.env.JAVA_HOME, 'bin', 'java.exe'));
+  for (const root of ['C:\\Program Files\\Java', 'C:\\Program Files\\Eclipse Adoptium']) {
+    try {
+      candidates.push(
+        ...fs.readdirSync(root, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory() && /^(jdk|jre)-?21/i.test(entry.name))
+          .map((entry) => path.join(root, entry.name, 'bin', 'java.exe'))
+      );
+    } catch {}
+  }
+  return candidates;
+}
+
+function installedPostgresCandidates() {
+  const root = 'C:\\Program Files\\PostgreSQL';
+  try {
+    return fs.readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^\\d+$/.test(entry.name))
+      .sort((a, b) => Number(b.name) - Number(a.name))
+      .map((entry) => path.join(root, entry.name, 'bin'));
+  } catch {
+    return [];
+  }
+}
+
+const INSTALLED_JAVA = firstExisting(
+  ...installedJavaCandidates(),
+  'C:\\Program Files\\Java\\jdk-21\\bin\\java.exe',
+  'C:\\Program Files\\Java\\jdk-21\\bin\\javaw.exe'
+);
+const JAVA = INSTALLED_JAVA || firstExisting(BUNDLED_JAVA) || 'java';
+const INSTALLED_PG_BIN = firstExisting(
+  ...installedPostgresCandidates(),
   'C:\\Program Files\\PostgreSQL\\18\\bin',
   'C:\\Program Files\\PostgreSQL\\17\\bin',
   'C:\\Program Files\\PostgreSQL\\16\\bin'
 );
+const PG_BIN = INSTALLED_PG_BIN || firstExisting(BUNDLED_PG_BIN);
 
-// If a portable postgres is bundled we manage our own cluster; otherwise we
-// assume an already-running postgres (e.g. the installed system service).
-const PG_MANAGED = !!firstExisting(assetPath('runtime', 'pgsql', 'bin', 'pg_ctl.exe'));
+// Only manage a private cluster when no installed PostgreSQL runtime exists.
+// Locally installed PostgreSQL services belong to the user/system and remain
+// untouched when the desktop app closes.
+const PG_MANAGED = !INSTALLED_PG_BIN && !!firstExisting(path.join(BUNDLED_PG_BIN, 'pg_ctl.exe'));
 const PG_DATA = path.join(USER_DATA, 'pgdata');
 const PG_LOG = path.join(LOG_DIR, 'postgres.log');
 const PG_PORT = 5433;
@@ -318,14 +348,18 @@ async function boot() {
   try {
     if (IS_PACKAGED) {
       const requiredFiles = [
-        BUNDLED_JAVA,
-        path.join(assetPath('runtime', 'pgsql', 'bin'), 'pg_ctl.exe'),
         API_JAR,
         path.join(DIST_DIR, 'index.html')
       ];
       const missingFiles = requiredFiles.filter((file) => !fs.existsSync(file));
       if (missingFiles.length) {
         throw new Error(`The installation is missing required app files: ${missingFiles.join(', ')}`);
+      }
+      if (!fs.existsSync(JAVA) && JAVA === 'java') {
+        throw new Error('Java 21 is required. Install a local JDK 21, then start School App again.');
+      }
+      if (!PG_MANAGED && !PG_BIN) {
+        throw new Error('PostgreSQL is required. Install PostgreSQL locally, start its service, then start School App again.');
       }
     }
 
